@@ -5,6 +5,7 @@ import { AppShell } from '../../app/layouts/AppShell';
 import { AttachedImage } from '../../components/AttachedImage';
 import { ButtonLink } from '../../components/Button';
 import { ErrorState } from '../../components/ErrorState';
+import { Markdown } from '../../components/Markdown';
 import { Skeleton } from '../../components/Skeleton';
 import { ApiError } from '../../lib/api';
 import { fetchTranscript, transcriptImageUrl } from '../../lib/my-tickets-api';
@@ -140,7 +141,12 @@ export function TranscriptPage() {
                     <AttachedImage src={transcriptImageUrl(token, message.imageMessageId)} />
                   </div>
                 )}
-                <p className="type-body break-words whitespace-pre-wrap">{message.content}</p>
+                {/* A fala da IA é Markdown, como no chat; a da pessoa é texto puro (seção I.6). */}
+                {message.role === 'assistant' ? (
+                  <Markdown>{message.content}</Markdown>
+                ) : (
+                  <p className="type-body break-words whitespace-pre-wrap">{message.content}</p>
+                )}
               </li>
             ))}
           </ol>

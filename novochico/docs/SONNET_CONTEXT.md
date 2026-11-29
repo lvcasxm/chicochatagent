@@ -122,7 +122,7 @@ Mostra logotipo vertical, "Como posso te ajudar hoje?" em destaque logo acima do
 - **RF-055** Gerar snapshot e link de transcrição ao abrir chamado, exceto em teste ou sem mensagens. `[LEGADO]`
 - **RF-056** Incluir no chamado: "Visualizar conversa completa: <link>". `[LEGADO]`
 - **RF-057** Autorizar a transcrição para dono, `tecnico` e `admin`, com auditoria. `[CORREÇÃO S-03]`
-- **RF-058** Exibir chamado, solicitante, setor, abertura, título, resumo e mensagens. Rótulo do usuário: "Servidor". `[LEGADO + B-17]`
+- **RF-058** Exibir chamado, solicitante, setor, abertura, título, resumo e mensagens. Rótulo do usuário: "Servidor". A fala da IA aparece em Markdown, como no chat (RF-013); a da pessoa, como texto. `[LEGADO + B-17]`
 - **RF-059** Tratar token inválido com a mesma resposta de inexistente. `[CORREÇÃO]`
 
 ### Avaliação e eventos

@@ -213,13 +213,15 @@ describe('transcrição do chamado', () => {
     expect(items[0]?.textContent).not.toContain('Maria');
   });
 
-  it('o conteúdo da conversa é só texto: sem HTML e sem markdown interpretado', async () => {
+  it('a fala da IA vira Markdown, como no chat; a da pessoa fica texto puro; HTML nunca', async () => {
     mockApi({ [`GET /api/transcripts/${TOKEN}`]: () => json(200, TRANSCRIPT) });
     const { container } = renderAt(`/conversa/${TOKEN}`);
     await screen.findByRole('heading', { name: 'Chamado nº 1001' });
-    expect(container.querySelector('main img, main script, main strong, main b')).toBeNull();
+    expect(container.querySelector('main img, main script')).toBeNull();
     expect(screen.getByText(/A impressora <img src=x onerror=alert\(1\)> parou/)).toBeTruthy();
-    expect(container.textContent).toContain('- passo **um**');
+    const items = screen.getAllByRole('listitem');
+    expect(items[1]?.querySelector('strong')?.textContent).toBe('um');
+    expect(container.textContent).not.toContain('**');
   });
 
   it('sem permissão e inexistente têm a mesma tela', async () => {
