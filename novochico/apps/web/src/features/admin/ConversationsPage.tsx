@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
+import { AttachedImage } from '../../components/AttachedImage';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Field } from '../../components/Field';
@@ -8,6 +9,7 @@ import { Input } from '../../components/Input';
 import { Notice } from '../../components/Notice';
 import {
   AdminApiError,
+  adminMessageImageUrl,
   fetchAdminConversation,
   fetchAdminConversations,
 } from '../../lib/admin-api';
@@ -186,6 +188,11 @@ export function ConversationDetailPage() {
                     {ROLE_LABEL[message.role]} · {formatDateTime(message.createdAt)}
                     {message.incomplete ? ' · resposta interrompida' : ''}
                   </span>
+                  {message.hasImage && (
+                    <div className="flex py-1">
+                      <AttachedImage src={adminMessageImageUrl(state.data.id, message.id)} />
+                    </div>
+                  )}
                   {/* Texto plano: nunca interpretado como HTML nem como markdown. */}
                   <p className="type-body break-words whitespace-pre-wrap">{message.content}</p>
                 </li>

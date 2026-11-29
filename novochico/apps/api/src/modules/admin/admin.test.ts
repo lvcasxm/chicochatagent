@@ -20,6 +20,7 @@ import {
   conversations,
   feedbacks,
   instructionVersions,
+  messageImages,
   messages,
   ticketAttempts,
 } from '../../db/schema';
@@ -424,6 +425,49 @@ describe.skipIf(!TEST_DATABASE_URL)('administração (F8)', () => {
         metadata: {},
       });
       expect(JSON.stringify(entries[0])).not.toContain('sigiloso');
+    });
+
+    it('a imagem anexada aparece na leitura, só para o administrador e só desta conversa', async () => {
+      const u = await insertUser(orm());
+      const conversation = await addConversation(u.id);
+      const other = await addConversation(u.id);
+      await addMessage(conversation.id, 'user', at('2026-03-02T10:00:00Z'), 'Olha a tela');
+      await addMessage(conversation.id, 'assistant', at('2026-03-02T10:00:10Z'));
+      const [userMessage] = await orm()
+        .select({ id: messages.id })
+        .from(messages)
+        .where(eq(messages.conversationId, conversation.id))
+        .orderBy(messages.createdAt);
+      const image = Buffer.from('imagem-webp');
+      await orm()
+        .insert(messageImages)
+        .values({ messageId: userMessage!.id, mimeType: 'image/webp', data: image });
+      const admin = await actor();
+      const tecnico = await actor('tecnico');
+
+      const detail = adminConversationDetailSchema.parse(
+        (await call(admin.cookie, 'GET', `/api/admin/conversations/${conversation.id}`)).json(),
+      );
+      expect(detail.messages.map((m) => m.hasImage)).toEqual([true, false]);
+
+      const url = (conversationId: string, messageId: string) =>
+        `/api/admin/conversations/${conversationId}/messages/${messageId}/image`;
+      const ok = await call(admin.cookie, 'GET', url(conversation.id, userMessage!.id));
+      expect(ok.statusCode).toBe(200);
+      expect(ok.headers['content-type']).toBe('image/webp');
+      expect(ok.headers['cache-control']).toBe('no-store');
+      expect(ok.rawPayload.equals(image)).toBe(true);
+
+      expect(
+        (await call(tecnico.cookie, 'GET', url(conversation.id, userMessage!.id))).statusCode,
+      ).toBe(403);
+      for (const path of [
+        url(other.id, userMessage!.id),
+        url(conversation.id, '3f9a1c52-8d4e-4b7a-9c1e-2a6b5d8e0f13'),
+        url(conversation.id, 'xyz'),
+      ]) {
+        expect((await call(admin.cookie, 'GET', path)).statusCode, path).toBe(404);
+      }
     });
 
     it('conversa inexistente, apagada ou id inválido: 404, e nada é auditado', async () => {

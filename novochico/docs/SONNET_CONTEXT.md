@@ -89,7 +89,7 @@ Mostra logotipo vertical, "Como posso te ajudar hoje?" em destaque logo acima do
 - **RF-027** Em limite ou queda da IA: mensagem e link para o portal GLPI. `[LEGADO]`
 - **RF-028** Permitir repetir o envio sem perder a conversa quando a IA falhar. `[PROPOSTA]`
 - **RF-029** Exibir no rodapé da tela de chat o link "Já sabe o que precisa? Abrir chamado no GLPI" para o portal. `[LEGADO]`
-- **RF-092** Anexar uma imagem à mensagem (botão ou print colado): PNG, JPEG ou WebP até 5 MB, até 3 por conversa, com o texto obrigatório. A IA recebe a imagem; a conversa e a transcrição a exibem. Ver ADR-047.
+- **RF-092** Anexar uma imagem à mensagem (botão ou print colado): PNG, JPEG ou WebP até 5 MB, até 3 por conversa, com o texto obrigatório. A IA recebe a imagem; a conversa, a transcrição e a leitura no painel do administrador a exibem. Ver ADR-047.
 
 ### Chamado
 - **RF-030** Exibir formulário em diálogo quando liberado. `[LEGADO]`

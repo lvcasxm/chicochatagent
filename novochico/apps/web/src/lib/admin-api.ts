@@ -230,3 +230,8 @@ export async function* rehearse(
     reader.releaseLock();
   }
 }
+
+/** Endereço da imagem anexada a uma mensagem, para a leitura da conversa no painel. */
+export function adminMessageImageUrl(conversationId: string, messageId: string): string {
+  return `/api/admin/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/image`;
+}
