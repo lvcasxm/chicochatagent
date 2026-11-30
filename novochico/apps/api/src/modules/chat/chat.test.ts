@@ -525,6 +525,15 @@ describe.skipIf(!TEST_DATABASE_URL)('chat: conversas e mensagens', () => {
       });
     });
 
+    it('limite do provedor com espera sugerida: Retry-After em segundos', async () => {
+      useScript([new LlmError('rate_limited', { retryAfterMs: 39_200 })]);
+      const who = await actor();
+      const id = await newConversation(who);
+      const { status, response } = await send(who, id, 'Meu computador não liga');
+      expect(status).toBe(429);
+      expect(response.headers['retry-after']).toBe('40');
+    });
+
     it('alta demanda: 503 com Retry-After e a mensagem de que a conversa não se perdeu', async () => {
       useScript([new LlmError('busy', { retryAfterMs: 5000 })]);
       const who = await actor();

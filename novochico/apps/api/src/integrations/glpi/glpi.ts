@@ -77,6 +77,8 @@ export interface GlpiClient {
   attachRequester(ticketId: string, requesterId: number): Promise<void>;
   /** Anexa um arquivo ao chamado, como documento. Falhar aqui não desfaz o chamado. */
   attachFile(ticketId: string, file: GlpiFile): Promise<void>;
+  /** Acompanhamento privado (só a equipe vê) no chamado. */
+  addPrivateFollowup(ticketId: string, content: string): Promise<void>;
 }
 
 export interface GlpiFile {

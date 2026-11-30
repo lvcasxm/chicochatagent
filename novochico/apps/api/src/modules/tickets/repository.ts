@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import type { DbExecutor } from '../../db/client';
 import { ticketAttempts } from '../../db/schema';
 
@@ -104,6 +104,44 @@ export function createTicketsRepository(db: DbExecutor) {
         )
         .orderBy(desc(ticketAttempts.createdAt))
         .limit(limit);
+    },
+
+    /**
+     * Chamados abertos com o resumo de contingência desde `since`, ainda sem o resumo por IA e com
+     * menos de `maxRetries` tentativas, dos mais antigos para os mais novos (ADR-049).
+     */
+    async listFallbackSummaries(
+      since: Date,
+      maxRetries: number,
+      limit: number,
+    ): Promise<TicketAttemptRow[]> {
+      return db
+        .select()
+        .from(ticketAttempts)
+        .where(
+          and(
+            eq(ticketAttempts.status, 'success'),
+            eq(ticketAttempts.summarySource, 'fallback'),
+            eq(ticketAttempts.isTest, false),
+            isNull(ticketAttempts.summaryRegeneratedAt),
+            lt(ticketAttempts.summaryRetries, maxRetries),
+            gte(ticketAttempts.createdAt, since),
+          ),
+        )
+        .orderBy(asc(ticketAttempts.createdAt))
+        .limit(limit);
+    },
+
+    /** Conta uma tentativa de gerar o resumo por IA e, se deu certo, marca quando chegou ao chamado. */
+    async recordSummaryRetry(id: string, regeneratedAt: Date | null, now: Date): Promise<void> {
+      await db
+        .update(ticketAttempts)
+        .set({
+          summaryRetries: sql`${ticketAttempts.summaryRetries} + 1`,
+          ...(regeneratedAt ? { summaryRegeneratedAt: regeneratedAt } : {}),
+          updatedAt: now,
+        })
+        .where(eq(ticketAttempts.id, id));
     },
 
     /** Chamados abertos por qualquer usuário desde `since` (sem os de teste), para o incidente coletivo. */

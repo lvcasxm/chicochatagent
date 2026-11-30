@@ -395,6 +395,24 @@ describe('cliente HTTP do GLPI (contra um servidor falso)', () => {
     });
   });
 
+  describe('acompanhamento privado', () => {
+    it('grava o acompanhamento como privado, na linha do tempo do chamado', async () => {
+      handler = (_r, res) => json(res, 201, { id: 1 });
+      await client().addPrivateFollowup('321', 'Resumo da IA');
+      const call = apiCalls()[0];
+      expect(call?.method).toBe('POST');
+      expect(call?.url).toBe('/api.php/Assistance/Ticket/321/Timeline/Followup');
+      expect(JSON.parse(call?.body ?? '{}')).toEqual({ content: 'Resumo da IA', is_private: true });
+    });
+
+    it('falha vira erro para quem chama decidir', async () => {
+      handler = (_r, res) => json(res, 500, {});
+      expect((await failure(client().addPrivateFollowup('321', 'x')))?.code).toBe('GLPI_SERVER');
+      handler = (_r, res) => json(res, 403, {});
+      expect((await failure(client().addPrivateFollowup('321', 'x')))?.code).toBe('GLPI_AUTH');
+    });
+  });
+
   describe('solicitante do chamado', () => {
     it('liga o usuário ao chamado como solicitante', async () => {
       handler = (_r, res) => json(res, 200, {});

@@ -464,6 +464,8 @@ Sucesso em 200/201. ID em `id`, `ID` ou `ticket_id`; sem ID, é erro. Título li
 - Categoria final: travada; senão a da IA, se válida; senão "Suporte técnico geral".
 - Categorias válidas: as 11 do Anexo C. "Teste" só no modo teste.
 
+**Resumo em segundo plano** `[ADR-049]`: o resumo também respeita a espera sugerida pelo Google, até 10 s; acima disso vale a contingência. Chamado aberto com a contingência (fora o de teste) ganha o resumo por IA depois, na varredura periódica de 5 min: feito do retrato da conversa gravado na abertura, enviado como acompanhamento privado (`POST /api.php/Assistance/Ticket/{id}/Timeline/Followup`, `is_private: true`), com até 3 tentativas nas primeiras 24 h.
+
 ### G.6 Duplicidade `[LEGADO]`
 
 | Parâmetro | Valor |
@@ -543,6 +545,8 @@ Versão: `sha256(regras fixas + instruções)`, gravada em cada resposta (`messa
 
 ### H.6 Resiliência `[LEGADO]`
 Tentativas em 0, 1 e 3s; timeout 25s até o primeiro byte; retry só em 429/5xx/rede, e só **antes** de enviar `delta`. Semáforo: 8 simultâneas, espera 5s, depois 503 com `Retry-After: 5`. Breaker: janela de 20, abre com >50% de falhas, por 30s; aberto significa falha imediata. Sem fallback de provedor `[CORREÇÃO]`.
+
+A espera sugerida pelo Google (`retryDelay` do `RetryInfo`, em 429 e 503) vale mais que a da tabela: até 8 s, espera e tenta de novo; acima disso, desiste na hora e a resposta leva `Retry-After` (ADR-049).
 
 ### H.7 Cache do primeiro turno `[LEGADO + CORREÇÃO]`
 Elegível: primeira mensagem da conversa, 8 a 600 caracteres, não admin. Normalização: minúsculas, sem acento, só letras, números, espaços e `?`. Chave: `sha256(prompt_version + normalizado)`. TTL 24h, com `expires_at` renovado ao regravar (B-01); a versão na chave resolve B-02. Não gravar: resposta < 30 caracteres, com marcador de escalonamento ou de texto contendo `@`, sequência de 5+ dígitos ou IP. `[PROPOSTA]` Sem chave: cache desativado. Servido com `mode: "cache"`, transmitido em blocos curtos.

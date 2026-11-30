@@ -63,6 +63,7 @@ describe.skipIf(!TEST_DATABASE_URL)('Meus chamados e transcrição', () => {
     listTickets: (id) => glpiFake.client.listTickets(id),
     getTicket: (id) => glpiFake.client.getTicket(id),
     attachFile: (id, f) => glpiFake.client.attachFile(id, f),
+    addPrivateFollowup: (id, t) => glpiFake.client.addPrivateFollowup(id, t),
   };
   let summary = createScriptedLlm([], [LLM_SUMMARY]);
   const summaryProxy: LlmClient = {
@@ -488,7 +489,10 @@ describe.skipIf(!TEST_DATABASE_URL)('Meus chamados e transcrição', () => {
         sector: 'Secretaria de Saúde',
       });
       expect(body.summary).toBe(
-        SECTIONS.replace('Contexto:\n', 'Contexto:\nSolicitante: Maria Silva Santos. Setor: Secretaria de Saúde. IP da máquina: 10.1.2.30.\n'),
+        SECTIONS.replace(
+          'Contexto:\n',
+          'Contexto:\nSolicitante: Maria Silva Santos. Setor: Secretaria de Saúde. IP da máquina: 10.1.2.30.\n',
+        ),
       );
       expect(body.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
       expect(response.body).not.toContain(who.user.email);

@@ -23,6 +23,11 @@ export const SUMMARY_SECTIONS = [
 const ATTEMPTS = 3;
 const RETRY_DELAY_MS = 800;
 const ATTEMPT_TIMEOUT_MS = 25_000;
+/**
+ * Maior espera sugerida pelo Google que a abertura do chamado aguarda. Acima disso, vale a
+ * contingência, e o resumo por IA é gerado depois, em segundo plano (ADR-049).
+ */
+const MAX_SUGGESTED_WAIT_MS = 10_000;
 
 export interface TicketSummary {
   title: string;
@@ -192,9 +197,12 @@ export async function summarizeWithLlm(input: {
   const system = buildSummarySystemPrompt();
   const user = buildSummaryUserPrompt(input);
 
+  let suggestedWaitMs = 0;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     if (input.signal.aborted) return null;
-    if (attempt > 1) await sleep((attempt - 1) * RETRY_DELAY_MS, input.signal);
+    if (attempt > 1) {
+      await sleep(Math.max((attempt - 1) * RETRY_DELAY_MS, suggestedWaitMs), input.signal);
+    }
 
     try {
       const output = await input.llm.generateJson({
@@ -209,6 +217,8 @@ export async function summarizeWithLlm(input: {
       input.onFailure?.(attempt, error);
       if (error instanceof LlmError && !error.retryable && error.kind !== 'unavailable')
         return null;
+      suggestedWaitMs = error instanceof LlmError ? (error.retryAfterMs ?? 0) : 0;
+      if (suggestedWaitMs > MAX_SUGGESTED_WAIT_MS) return null;
     }
   }
   return null;

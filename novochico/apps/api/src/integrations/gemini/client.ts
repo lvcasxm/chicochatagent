@@ -22,15 +22,26 @@ export interface GeminiClientOptions {
   sdk?: GeminiSdk;
 }
 
+/**
+ * Espera sugerida pelo Google numa sobrecarga (429 ou 503). O SDK põe o corpo da resposta na
+ * mensagem do erro; o `RetryInfo` dele traz `"retryDelay": "39s"` (pode ter fração).
+ */
+export function retryDelayMs(error: ApiError): number | undefined {
+  const match = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(error.message);
+  return match ? Math.ceil(Number(match[1]) * 1000) : undefined;
+}
+
 /** Traduz a falha do SDK em um erro nosso, sem repassar texto do provedor. */
 export function toLlmError(error: unknown, signal: AbortSignal): LlmError {
   if (error instanceof LlmError) return error;
   if (signal.aborted) return new LlmError('aborted', { cause: error, retryable: false });
   if (error instanceof ApiError) {
-    if (error.status === 429) return new LlmError('rate_limited', { cause: error });
+    const retryAfterMs = retryDelayMs(error);
+    const wait = retryAfterMs === undefined ? {} : { retryAfterMs };
+    if (error.status === 429) return new LlmError('rate_limited', { cause: error, ...wait });
     // 4xx (chave inválida, modelo inexistente, pedido recusado) não melhora tentando de novo.
     const clientError = error.status >= 400 && error.status < 500;
-    return new LlmError('unavailable', { cause: error, retryable: !clientError });
+    return new LlmError('unavailable', { cause: error, retryable: !clientError, ...wait });
   }
   // Falha de rede e afins.
   return new LlmError('unavailable', { cause: error });

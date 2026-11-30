@@ -44,6 +44,7 @@ declare module 'fastify' {
     jobs: {
       closeInactiveConversations: () => Promise<number>;
       expireStaleTicketAttempts: () => Promise<number>;
+      regenerateFallbackSummaries: () => Promise<number>;
     };
   }
 }
@@ -213,6 +214,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     closeInactiveConversations: () => closer.closeInactive(),
     // 10 minutos passam de qualquer espera legítima (GLPI e resumo têm prazos de segundos).
     expireStaleTicketAttempts: () => tickets.expireStalePending(STALE_ATTEMPT_MS),
+    regenerateFallbackSummaries: () => tickets.regenerateFallbackSummaries(),
   });
 
   return app;

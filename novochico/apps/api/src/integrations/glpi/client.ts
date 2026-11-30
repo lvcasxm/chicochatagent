@@ -281,6 +281,27 @@ export function createGlpiClient(options: GlpiHttpOptions): GlpiClient {
       );
     },
 
+    async addPrivateFollowup(ticketId, content) {
+      let response: Response;
+      try {
+        response = await send(
+          'POST',
+          `/api.php/Assistance/Ticket/${encodeURIComponent(ticketId)}/Timeline/Followup`,
+          { content, is_private: true },
+        );
+      } catch (error) {
+        if (error instanceof GlpiError) throw error;
+        throw new GlpiError(isTimeout(error) ? 'GLPI_TIMEOUT' : 'GLPI_UNAVAILABLE', {
+          cause: error,
+        });
+      }
+      if (response.status === 401 || response.status === 403) {
+        token = null;
+        throw new GlpiError('GLPI_AUTH', { httpStatus: response.status });
+      }
+      if (!response.ok) throw new GlpiError('GLPI_SERVER', { httpStatus: response.status });
+    },
+
     async attachRequester(ticketId, requesterId) {
       let response: Response;
       try {
