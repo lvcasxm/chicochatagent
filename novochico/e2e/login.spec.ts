@@ -21,6 +21,8 @@ test.describe('login', () => {
   test('o primeiro Tab leva a um elemento com foco visível', async ({ page, isMobile }) => {
     test.skip(isMobile, 'Tab é um fluxo de teclado');
     await page.goto('/login');
+    // A tela de login só aparece depois de a interface conferir a sessão: o Tab espera por ela.
+    await expect(page.getByRole('link', { name: /entrar com a conta google/i })).toBeVisible();
     await page.keyboard.press('Tab');
     const focused = page.locator(':focus');
     await expect(focused).toBeVisible();

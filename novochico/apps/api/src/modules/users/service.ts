@@ -92,8 +92,13 @@ export function createUsersService(deps: { orm: OrmClient; now?: () => Date }) {
       if (existing) return updateExisting(existing, identity, loginAt);
 
       // O mesmo e-mail com outro `sub` pode ser uma conta recriada ou um erro de cadastro.
-      // Não se une a conta automaticamente: um administrador precisa decidir.
-      if (await repository.findByEmail(identity.email)) {
+      // Não se une a conta automaticamente: um administrador precisa decidir. Com o mesmo `sub`, é
+      // a conta que outro login simultâneo da mesma pessoa acabou de criar.
+      const byEmail = await repository.findByEmail(identity.email);
+      if (byEmail) {
+        if (byEmail.googleSub === identity.googleSub) {
+          return updateExisting(byEmail, identity, loginAt);
+        }
         throw new AppError('ACCOUNT_CONFLICT', 409, 'Não foi possível concluir o login.');
       }
 
