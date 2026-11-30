@@ -1,0 +1,2 @@
+ALTER TABLE "ticket_attempts" ADD COLUMN "summary_retries" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "ticket_attempts" ADD COLUMN "summary_regenerated_at" timestamp with time zone;

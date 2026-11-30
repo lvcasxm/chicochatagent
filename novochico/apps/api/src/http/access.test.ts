@@ -303,6 +303,7 @@ describe.skipIf(!TEST_DATABASE_URL)('controle de acesso', () => {
         'GET /api/conversations/:id/messages/:messageId/image',
         'GET /api/me',
         'GET /api/tickets/mine',
+        'GET /api/tickets/mine/:ticketId/updates',
         'GET /api/transcripts/:token',
         'GET /api/transcripts/:token/images/:messageId',
         'PATCH /api/admin/users/:id/role',

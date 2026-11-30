@@ -616,9 +616,21 @@ Completa o item 7 da ADR-047.
   - A API legada precisa continuar habilitada na instância, e o IP do servidor do ChicoChat+ precisa estar coberto por um cliente de API (Configurar → Geral → API → Clientes de API).
   - Abrir o chamado fica mais lento quando há imagens: até três envios em sequência, cada um limitado por `GLPI_TIMEOUT_MS`.
 
-## ADR-050 — Avaliação do rascunho no painel
+## ADR-049 — Espera sugerida pelo Google e resumo em segundo plano
 
-O número ADR-049 fica com a resiliência à sobrecarga do Google, registrada em branch própria.
+- **Contexto:** o estudo de robustez registrou sobrecargas do Google (137 respostas 503 em 234 execuções) e dois chamados abertos sem o resumo da IA. As tentativas usavam esperas fixas (1 e 3 s na conversa, 0,8 e 1,6 s no resumo), sem olhar a espera que o próprio Google informa, e o chamado aberto com a contingência ficava sem o resumo da IA para sempre.
+- **Decisão:**
+  1. **Ler a espera do Google.** O SDK põe o corpo da resposta na mensagem do erro; o `RetryInfo` traz `retryDelay` (ex.: `"39s"`), que vira `retryAfterMs` em 429 e 503.
+  2. **Conversa:** a próxima tentativa espera o maior entre a tabela e a sugestão, até 8 s. Acima disso, desiste na hora, sem gastar tentativas, e o 429 leva `Retry-After`.
+  3. **Resumo do chamado:** a mesma regra, até 10 s. Acima disso, o chamado abre com a contingência, sem fazer a pessoa esperar.
+  4. **Resumo em segundo plano:** a varredura periódica (5 min, já existente) procura chamados abertos com a contingência nas últimas 24 h e gera o resumo da IA a partir do retrato da conversa gravado na abertura. O resumo vai ao chamado como acompanhamento **privado**, para a equipe, com o contexto do solicitante (nome, setor e IP acrescentados no servidor, como na abertura). Até 3 tentativas por chamado; falha só gera aviso.
+  5. **Sem fila nem serviço novo:** o estado fica em duas colunas de `ticket_attempts` (`summary_retries` e `summary_regenerated_at`, migration 0003), e sobrevive a reinícios.
+- **Consequências e riscos:**
+  - A descrição original do chamado não é trocada: o resumo da IA chega como acompanhamento.
+  - Chamado de teste e chamado sem retrato da conversa não recebem resumo depois.
+  - Se o formato da mensagem de erro do SDK mudar, a espera deixa de ser lida e tudo volta às esperas fixas, sem quebrar.
+
+## ADR-050 — Avaliação do rascunho no painel
 
 - **Contexto:** a recomendação nº 1 do estudo de robustez é rodar a suíte de avaliação antes de publicar instruções novas. A suíte só existia como `npm run eval:chat`, contra as instruções iniciais, fora do alcance de quem edita o texto pelo painel.
 - **Decisão:**

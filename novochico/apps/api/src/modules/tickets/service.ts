@@ -7,6 +7,8 @@ import {
   type CreateTicketRequest,
   type CreateTicketResponse,
   type TicketCheckResponse,
+  type TicketUpdate,
+  type TicketUpdatesResponse,
   type UserRole,
 } from '@chicochat/shared';
 import { GlpiError, type GlpiClient, type GlpiTicket } from '../../integrations/glpi/glpi';
@@ -51,9 +53,17 @@ export const TICKET_MESSAGES = {
     'Para abrir um chamado, o ChicoChat+ primeiro precisa entender o problema. Continue a conversa.',
   inProgress: 'Este chamado já está sendo aberto. Aguarde alguns instantes.',
   invalidIp: 'O IP informado não tem o formato esperado.',
+  updatesUnavailable: 'Não foi possível consultar o andamento agora. Tente de novo em instantes.',
+  notFound: 'Chamado não encontrado.',
 } as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Resumo por IA em segundo plano (ADR-049): tentativas por chamado, janela e lote por varredura. */
+const SUMMARY_RETRY_MAX = 3;
+const SUMMARY_RETRY_BATCH = 10;
+const SUMMARY_RETRY_TIMEOUT_MS = 60_000;
+const REGENERATED_SUMMARY_HEADER =
+  'Resumo gerado pela IA depois da abertura (o chamado foi aberto com o resumo automático simplificado, porque a IA estava indisponível no momento):';
 const MINE_LIMIT = 50;
 
 /** Executa `fn` sobre os itens com no máximo `limit` chamadas ao mesmo tempo. */
@@ -239,6 +249,66 @@ export function createTicketsService(deps: TicketsServiceDeps) {
       return expired;
     },
 
+    /**
+     * Tarefa periódica (ADR-049): chamados abertos com o resumo de contingência, porque a IA estava
+     * indisponível, ganham o resumo por IA como acompanhamento privado, para a equipe. Usa o retrato
+     * da conversa gravado na abertura. Até 3 tentativas, nas primeiras 24 horas; uma falha só gera
+     * aviso e fica para a próxima varredura. Devolve quantos resumos chegaram ao GLPI.
+     */
+    async regenerateFallbackSummaries(): Promise<number> {
+      if (!glpi || !summaryLlm) return 0;
+      const pending = await repository.listFallbackSummaries(
+        new Date(now().getTime() - DAY_MS),
+        SUMMARY_RETRY_MAX,
+        SUMMARY_RETRY_BATCH,
+      );
+      let delivered = 0;
+      for (const attempt of pending) {
+        const ticketId = attempt.glpiTicketId;
+        const messages = await transcripts.messagesOf(attempt.id);
+        if (!ticketId || !messages) {
+          // Sem número ou sem retrato não há o que resumir: encerra as tentativas deste chamado.
+          await repository.recordSummaryRetry(attempt.id, null, now());
+          continue;
+        }
+        // Conversa já excluída pela pessoa: o resumo sai sem a categoria do atalho.
+        const cardCategory = await conversations
+          .requireOwned(attempt.conversationId, attempt.userId)
+          .then(cardCategoryOf, () => null);
+        const summary = await summarizeWithLlm({
+          llm: summaryLlm,
+          sector: attempt.sector,
+          cardCategory,
+          transcript: messages,
+          signal: AbortSignal.timeout(SUMMARY_RETRY_TIMEOUT_MS),
+        });
+        if (!summary) {
+          await repository.recordSummaryRetry(attempt.id, null, now());
+          continue;
+        }
+        const description = withRequesterContext(summary.description, {
+          requesterName: attempt.requesterName,
+          sector: attempt.sector,
+          machineIp: attempt.machineIp,
+        });
+        try {
+          await glpi.addPrivateFollowup(
+            ticketId,
+            `${REGENERATED_SUMMARY_HEADER}\n\n${description}`,
+          );
+          await repository.recordSummaryRetry(attempt.id, now(), now());
+          delivered += 1;
+        } catch (error) {
+          logger.warn(
+            { err: error, ticketAttemptId: attempt.id },
+            'Falha ao enviar o resumo por IA',
+          );
+          await repository.recordSummaryRetry(attempt.id, null, now());
+        }
+      }
+      return delivered;
+    },
+
     /** Último setor usado, para pré-preencher o formulário (RF-032). */
     lastSector: (userId: string) => repository.lastSector(userId),
 
@@ -290,6 +360,45 @@ export function createTicketsService(deps: TicketsServiceDeps) {
       } catch (error) {
         logger.warn({ err: error }, 'Falha ao listar chamados no GLPI');
         return { tickets: localOnly(), notice: 'glpi_unavailable' };
+      }
+    },
+
+    /**
+     * Andamento de um chamado: as respostas da equipe e a solução, para quem pode ver o chamado
+     * (quem o abriu por aqui ou o solicitante no GLPI). Outro chamado recebe o mesmo 404 de um
+     * inexistente. Acompanhamentos privados da equipe nunca saem; o HTML do GLPI vira texto.
+     */
+    async updates(
+      actor: Pick<TicketActor, 'id' | 'email'>,
+      ticketId: string,
+    ): Promise<TicketUpdatesResponse> {
+      if (!glpi) throw new AppError('GLPI_UNAVAILABLE', 503, TICKET_MESSAGES.updatesUnavailable);
+      try {
+        const requesterId = await glpi.findRequesterId(actor.email);
+        const owned =
+          (await repository.hasUserTicket(actor.id, ticketId)) ||
+          (requesterId !== null &&
+            (await glpi.listTickets(requesterId)).some((ticket) => ticket.id === ticketId));
+        if (!owned) throw new AppError('TICKET_NOT_FOUND', 404, TICKET_MESSAGES.notFound);
+
+        const updates = (await glpi.listUpdates(ticketId)).flatMap((update): TicketUpdate[] => {
+          const text = update.isPrivate ? null : toPlainText(update.content);
+          if (!text) return [];
+          return [
+            {
+              kind: update.kind,
+              fromYou: requesterId !== null && update.authorId === requesterId,
+              text,
+              at: parseGlpiDate(update.date),
+            },
+          ];
+        });
+        updates.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
+        return { updates };
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        logger.warn({ err: error }, 'Falha ao consultar o andamento do chamado no GLPI');
+        throw new AppError('GLPI_UNAVAILABLE', 503, TICKET_MESSAGES.updatesUnavailable);
       }
     },
 

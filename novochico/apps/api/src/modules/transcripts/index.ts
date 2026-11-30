@@ -54,6 +54,16 @@ export function createTranscripts(deps: { orm: OrmClient }) {
       return { token, id: row.id };
     },
 
+    /** As mensagens do retrato gravado na abertura do chamado, ou nulo se não houver retrato. */
+    async messagesOf(ticketAttemptId: string): Promise<TranscriptSnapshot['messages'] | null> {
+      const [row] = await orm
+        .select({ messages: ticketTranscripts.messages })
+        .from(ticketTranscripts)
+        .where(eq(ticketTranscripts.ticketAttemptId, ticketAttemptId))
+        .limit(1);
+      return row ? (row.messages as TranscriptSnapshot['messages']) : null;
+    },
+
     /** Chamado que não chegou a ser criado não deixa retrato da conversa para trás. */
     async remove(ticketAttemptId: string): Promise<void> {
       await orm

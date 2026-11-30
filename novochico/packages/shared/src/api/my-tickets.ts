@@ -44,6 +44,23 @@ export const myTicketsResponseSchema = z.object({
 });
 export type MyTicketsResponse = z.infer<typeof myTicketsResponseSchema>;
 
+/** Uma resposta da equipe no chamado (acompanhamento) ou a solução, em texto plano. */
+export const ticketUpdateSchema = z.object({
+  kind: z.enum(['followup', 'solution']),
+  /** Escrito pela própria pessoa (ela também pode responder pelo GLPI). */
+  fromYou: z.boolean(),
+  /** Texto plano: nunca HTML nem markdown vindos do GLPI (S-06). */
+  text: z.string(),
+  at: z.iso.datetime().nullable(),
+});
+export type TicketUpdate = z.infer<typeof ticketUpdateSchema>;
+
+export const ticketUpdatesResponseSchema = z.object({
+  /** Do mais antigo para o mais recente. Os acompanhamentos privados da equipe não vêm. */
+  updates: z.array(ticketUpdateSchema),
+});
+export type TicketUpdatesResponse = z.infer<typeof ticketUpdatesResponseSchema>;
+
 export const transcriptResponseSchema = z.object({
   ticketId: z.string().nullable(),
   title: z.string().nullable(),

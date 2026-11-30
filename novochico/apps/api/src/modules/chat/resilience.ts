@@ -14,6 +14,11 @@ export interface ResilienceOptions {
   retryDelaysMs?: readonly number[];
   /** Prazo para o primeiro trecho de cada tentativa. */
   firstChunkTimeoutMs?: number;
+  /**
+   * Maior espera sugerida pelo Google que ainda vale tentar de novo com a pessoa aguardando.
+   * Acima disso, a falha volta na hora, com a espera, para a interface avisar.
+   */
+  maxSuggestedWaitMs?: number;
   breaker?: {
     /** Quantas chamadas recentes são consideradas. */
     window?: number;
@@ -30,6 +35,7 @@ const DEFAULTS = {
   queueWaitMs: 5000,
   retryDelaysMs: [0, 1000, 3000],
   firstChunkTimeoutMs: 25_000,
+  maxSuggestedWaitMs: 8000,
   breaker: { window: 20, failureRatio: 0.5, minCalls: 10, openMs: 30_000 },
 } as const;
 
@@ -136,6 +142,7 @@ export function withResilience(inner: LlmClient, options: ResilienceOptions = {}
   const queueWaitMs = options.queueWaitMs ?? DEFAULTS.queueWaitMs;
   const delays = options.retryDelaysMs ?? DEFAULTS.retryDelaysMs;
   const firstChunkTimeoutMs = options.firstChunkTimeoutMs ?? DEFAULTS.firstChunkTimeoutMs;
+  const maxSuggestedWaitMs = options.maxSuggestedWaitMs ?? DEFAULTS.maxSuggestedWaitMs;
   const breaker = createBreaker({ ...DEFAULTS.breaker, ...options.breaker }, Date.now);
   const semaphore = createSemaphore(maxConcurrent, queueWaitMs);
 
@@ -155,7 +162,8 @@ export function withResilience(inner: LlmClient, options: ResilienceOptions = {}
 
         for (const delay of delays) {
           if (input.signal.aborted) throw new LlmError('aborted', { retryable: false });
-          await sleep(delay, input.signal);
+          // A espera sugerida pelo Google na falha anterior vale mais que a da tabela.
+          await sleep(Math.max(delay, lastError?.retryAfterMs ?? 0), input.signal);
           if (input.signal.aborted) throw new LlmError('aborted', { retryable: false });
 
           const attempt = new AbortController();
@@ -175,6 +183,7 @@ export function withResilience(inner: LlmClient, options: ResilienceOptions = {}
             breaker.record(false);
             lastError = failure;
             if (!failure.retryable) throw failure;
+            if ((failure.retryAfterMs ?? 0) > maxSuggestedWaitMs) throw failure;
             continue;
           }
 

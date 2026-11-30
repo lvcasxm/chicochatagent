@@ -23,7 +23,7 @@ import { createScriptedLlm } from '../../integrations/gemini/fake';
 import { LlmError, type LlmClient } from '../../integrations/gemini/llm';
 import { createFakeGlpi, type FakeGlpiOptions } from '../../integrations/glpi/fake';
 import { GlpiError, type GlpiClient } from '../../integrations/glpi/glpi';
-import { createClock, insertUser, MINUTE } from '../../../test/auth-helpers';
+import { createClock, HOUR, insertUser, MINUTE } from '../../../test/auth-helpers';
 import { createTestDatabase, TEST_DATABASE_URL, type TestDatabase } from '../../../test/db';
 import { captureLogger, testConfig } from '../../../test/helpers';
 import { createSessionService } from '../auth/sessions';
@@ -65,6 +65,8 @@ describe.skipIf(!TEST_DATABASE_URL)('chamados: abertura no GLPI', () => {
     listTickets: (id) => (glpiOn ?? glpiFake.client).listTickets(id),
     getTicket: (id) => (glpiOn ?? glpiFake.client).getTicket(id),
     attachFile: (id, file) => (glpiOn ?? glpiFake.client).attachFile(id, file),
+    addPrivateFollowup: (id, text) => (glpiOn ?? glpiFake.client).addPrivateFollowup(id, text),
+    listUpdates: (id) => (glpiOn ?? glpiFake.client).listUpdates(id),
   };
 
   let summary: ReturnType<typeof createScriptedLlm> = createScriptedLlm([], []);
@@ -620,6 +622,80 @@ describe.skipIf(!TEST_DATABASE_URL)('chamados: abertura no GLPI', () => {
       await open(who, await conversationOf(who));
       expect((await attempts())[0]?.summarySource).toBe('llm');
     }, 15_000);
+  });
+
+  describe('resumo por IA em segundo plano', () => {
+    /** Abre um chamado com a IA sobrecarregada (espera longa): sai com a contingência. */
+    async function openWithFallback() {
+      setSummary([new LlmError('rate_limited', { retryAfterMs: 30_000 })]);
+      const who = await actor();
+      const { status, body } = await open(who, await conversationOf(who));
+      expect(status).toBe(201);
+      const ticketId = body.ticketId as string;
+      const attempt = (await attempts()).find((a) => a.glpiTicketId === ticketId);
+      expect(attempt?.summarySource).toBe('fallback');
+      return ticketId;
+    }
+
+    it('a varredura manda o resumo da IA ao chamado, como acompanhamento privado, uma vez só', async () => {
+      const ticketId = await openWithFallback();
+      setSummary([LLM_SUMMARY]);
+
+      expect(await app.jobs.regenerateFallbackSummaries()).toBe(1);
+      expect(glpiFake.followups).toHaveLength(1);
+      const [followup] = glpiFake.followups;
+      expect(followup?.ticketId).toBe(ticketId);
+      expect(followup?.content).toMatch(/^Resumo gerado pela IA depois da abertura/);
+      expect(followup?.content).toContain(
+        'Contexto:\nSolicitante: Maria Silva Santos. Setor: Secretaria de Saúde. IP da máquina: 10.1.2.30.',
+      );
+      // O resumo é feito do retrato gravado na abertura, sem o nome nem o IP no pedido à IA.
+      expect(summary.jsonCalls[0]?.user).toContain('A internet caiu em todo o setor');
+      expect(summary.jsonCalls[0]?.user).not.toMatch(/Maria Silva|10\.1\.2\.30/);
+      expect((await attempts())[0]?.summaryRegeneratedAt).not.toBeNull();
+
+      expect(await app.jobs.regenerateFallbackSummaries()).toBe(0);
+      expect(glpiFake.followups).toHaveLength(1);
+    });
+
+    it('com a IA ainda fora, tenta até 3 vezes e então desiste', async () => {
+      await openWithFallback();
+      setSummary(
+        Array.from({ length: 20 }, () => new LlmError('rate_limited', { retryAfterMs: 30_000 })),
+      );
+      for (let n = 0; n < 4; n++) expect(await app.jobs.regenerateFallbackSummaries()).toBe(0);
+      expect(summary.jsonCalls).toHaveLength(3);
+      expect((await attempts())[0]).toMatchObject({
+        summaryRetries: 3,
+        summaryRegeneratedAt: null,
+      });
+      expect(glpiFake.followups).toHaveLength(0);
+    });
+
+    it('falha do GLPI ao gravar conta como tentativa e só gera aviso', async () => {
+      await openWithFallback();
+      setGlpi({ followupFails: true });
+      setSummary([LLM_SUMMARY]);
+      expect(await app.jobs.regenerateFallbackSummaries()).toBe(0);
+      expect((await attempts())[0]).toMatchObject({
+        summaryRetries: 1,
+        summaryRegeneratedAt: null,
+      });
+      expect(log.output()).toContain('Falha ao enviar o resumo por IA');
+    });
+
+    it('ignora chamados com resumo da IA e os abertos há mais de um dia', async () => {
+      const who = await actor();
+      await open(who, await conversationOf(who)); // resumo da IA
+      await openWithFallback();
+      // Abertura de 25 horas atrás, no relógio do teste.
+      await orm()
+        .update(ticketAttempts)
+        .set({ createdAt: new Date(clock.now().getTime() - 25 * HOUR) });
+      setSummary([LLM_SUMMARY]);
+      expect(await app.jobs.regenerateFallbackSummaries()).toBe(0);
+      expect(summary.jsonCalls).toHaveLength(0);
+    });
   });
 
   describe('modo de teste (administrador)', () => {

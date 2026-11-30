@@ -119,6 +119,7 @@ Mostra logotipo vertical, "Como posso te ajudar hoje?" em destaque logo acima do
 - **RF-052** Rótulos: status 1 Novo; 2 e 3 Em atendimento; 4 Pendente; 5 Solucionado; 6 Fechado. Urgência: 1 Muito baixa … 5 Muito alta. `[LEGADO]`
 - **RF-053** Mensagens específicas para usuário não encontrado e GLPI indisponível. `[LEGADO]`
 - **RF-054** Datas no fuso `America/Sao_Paulo`. `[LEGADO]`
+- **RF-093** Ao abrir um chamado, mostrar o andamento: respostas da equipe, da própria pessoa e a solução, em texto, do mais antigo ao mais recente. Acompanhamentos privados da equipe nunca aparecem. Só para quem abriu o chamado por aqui ou é a solicitante no GLPI; os demais recebem 404. Ver G.7.
 - **RF-055** Gerar snapshot e link de transcrição ao abrir chamado, exceto em teste ou sem mensagens. `[LEGADO]`
 - **RF-056** Incluir no chamado: "Visualizar conversa completa: <link>". `[LEGADO]`
 - **RF-057** Autorizar a transcrição para dono, `tecnico` e `admin`, com auditoria. `[CORREÇÃO S-03]`
@@ -465,6 +466,8 @@ Sucesso em 200/201. ID em `id`, `ID` ou `ticket_id`; sem ID, é erro. Título li
 - Categoria final: travada; senão a da IA, se válida; senão "Suporte técnico geral".
 - Categorias válidas: as 11 do Anexo C. "Teste" só no modo teste.
 
+**Resumo em segundo plano** `[ADR-049]`: o resumo também respeita a espera sugerida pelo Google, até 10 s; acima disso vale a contingência. Chamado aberto com a contingência (fora o de teste) ganha o resumo por IA depois, na varredura periódica de 5 min: feito do retrato da conversa gravado na abertura, enviado como acompanhamento privado (`POST /api.php/Assistance/Ticket/{id}/Timeline/Followup`, `is_private: true`), com até 3 tentativas nas primeiras 24 h.
+
 ### G.6 Duplicidade `[LEGADO]`
 
 | Parâmetro | Valor |
@@ -485,6 +488,8 @@ Incidente coletivo retorna só contagem, categoria, janela. `[CORREÇÃO]` Sem t
 
 ### G.7 Listagem `[LEGADO]`
 `GET /api.php/Assistance/Ticket?filter=user_recipient.id==<id>&sort=date_mod:desc&limit=50`, unido aos `glpi_ticket_id` de sucesso do usuário (até 50, busca individual com concorrência limitada a 5), ordenando por `date_mod`. Campos: `id`, `name`, `status.id` ou `status`, `date` ou `date_creation`, `date_mod`, `urgency`, `content`. Converter `content` para texto com biblioteca (decodifica entidades **antes** de remover tags), até 4000 caracteres.
+
+**Andamento** `[RF-093]`: `GET /api.php/Assistance/Ticket/{id}/Timeline/Followup` e `.../Timeline/Solution`. Campos: `content`, `is_private`, `user.id`, `date` ou `date_creation`. O usuário de serviço pode ter permissão de ver acompanhamentos privados, então o filtro é do ChicoChat+: sem `is_private` falso, o acompanhamento é tratado como privado. Rota da interface: `GET /api/tickets/mine/:ticketId/updates`, limitada a 30 por minuto por usuário.
 
 ### G.8 Erros
 
@@ -544,6 +549,8 @@ Versão: `sha256(regras fixas + instruções)`, gravada em cada resposta (`messa
 
 ### H.6 Resiliência `[LEGADO]`
 Tentativas em 0, 1 e 3s; timeout 25s até o primeiro byte; retry só em 429/5xx/rede, e só **antes** de enviar `delta`. Semáforo: 8 simultâneas, espera 5s, depois 503 com `Retry-After: 5`. Breaker: janela de 20, abre com >50% de falhas, por 30s; aberto significa falha imediata. Sem fallback de provedor `[CORREÇÃO]`.
+
+A espera sugerida pelo Google (`retryDelay` do `RetryInfo`, em 429 e 503) vale mais que a da tabela: até 8 s, espera e tenta de novo; acima disso, desiste na hora e a resposta leva `Retry-After` (ADR-049).
 
 ### H.7 Cache do primeiro turno `[LEGADO + CORREÇÃO]`
 Elegível: primeira mensagem da conversa, 8 a 600 caracteres, não admin. Normalização: minúsculas, sem acento, só letras, números, espaços e `?`. Chave: `sha256(prompt_version + normalizado)`. TTL 24h, com `expires_at` renovado ao regravar (B-01); a versão na chave resolve B-02. Não gravar: resposta < 30 caracteres, com marcador de escalonamento ou de texto contendo `@`, sequência de 5+ dígitos ou IP. `[PROPOSTA]` Sem chave: cache desativado. Servido com `mode: "cache"`, transmitido em blocos curtos.

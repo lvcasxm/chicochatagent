@@ -4,6 +4,7 @@ import {
   type GlpiFile,
   type GlpiTicket,
   type GlpiTicketInput,
+  type GlpiUpdate,
 } from './glpi';
 
 /**
@@ -22,10 +23,14 @@ export interface FakeGlpiOptions {
   attachFails?: boolean;
   /** Falha ao anexar arquivo ao chamado. */
   fileFails?: boolean;
+  /** Falha ao gravar acompanhamento no chamado. */
+  followupFails?: boolean;
   /** Espera antes de criar (para testar chamadas simultâneas). */
   createDelayMs?: number;
   /** Falha na leitura dos chamados (listagem e consulta individual). */
   readFails?: GlpiError;
+  /** Acompanhamentos e soluções de cada chamado, pelo número. */
+  updates?: Record<string, GlpiUpdate[]>;
   /** Chamados que já existiam no GLPI, abertos por outros meios (portal, telefone). */
   existing?: Array<GlpiTicket & { requesterId: number }>;
 }
@@ -55,6 +60,7 @@ export function createFakeGlpi(options: FakeGlpiOptions = {}) {
   const lookups: string[] = [];
   const attached: Array<{ ticketId: string; requesterId: number }> = [];
   const files: Array<{ ticketId: string } & GlpiFile> = [];
+  const followups: Array<{ ticketId: string; content: string }> = [];
   const reads: string[] = [];
   let creates = 0;
   const now = () => new Date().toISOString();
@@ -103,6 +109,12 @@ export function createFakeGlpi(options: FakeGlpiOptions = {}) {
       return Promise.resolve();
     },
 
+    addPrivateFollowup(ticketId, content) {
+      if (options.followupFails) return Promise.reject(new GlpiError('GLPI_SERVER'));
+      followups.push({ ticketId, content });
+      return Promise.resolve();
+    },
+
     attachFile(ticketId, file) {
       if (options.fileFails) return Promise.reject(new GlpiError('GLPI_SERVER'));
       files.push({ ticketId, ...file });
@@ -128,9 +140,25 @@ export function createFakeGlpi(options: FakeGlpiOptions = {}) {
       if (!existing) return Promise.resolve(null);
       return Promise.resolve(withoutOwner(existing));
     },
+
+    listUpdates(ticketId) {
+      reads.push(`updates:${ticketId}`);
+      if (options.readFails) return Promise.reject(options.readFails);
+      return Promise.resolve(options.updates?.[ticketId] ?? []);
+    },
   };
 
-  return { client, tickets, lookups, attached, files, reads, creates: () => creates, userIds };
+  return {
+    client,
+    tickets,
+    lookups,
+    attached,
+    files,
+    followups,
+    reads,
+    creates: () => creates,
+    userIds,
+  };
 }
 
 /** GLPI de desenvolvimento: sempre abre o chamado, com números a partir de 1000. */

@@ -13,7 +13,7 @@ import {
 import { URGENCY_MAX, URGENCY_MIN } from '@chicochat/shared';
 import { summarySource, ticketStatus } from './enums';
 import { conversations } from './conversations';
-import { createdAt, lit, pk, updatedAt } from './helpers';
+import { createdAt, lit, pk, tstz, updatedAt } from './helpers';
 import { users } from './users';
 
 /**
@@ -50,6 +50,10 @@ export const ticketAttempts = pgTable(
     urgency: integer('urgency'),
     summary: text('summary'),
     summarySource: summarySource('summary_source'),
+    /** Tentativas de gerar o resumo por IA depois da abertura com a contingência (ADR-049). */
+    summaryRetries: integer('summary_retries').notNull().default(0),
+    /** Quando o resumo por IA chegou ao chamado, como acompanhamento (ADR-049). */
+    summaryRegeneratedAt: tstz('summary_regenerated_at'),
     errorCode: text('error_code'),
     /** Detalhe técnico: vai só para log e auditoria, nunca para o usuário. */
     errorDetail: text('error_detail'),

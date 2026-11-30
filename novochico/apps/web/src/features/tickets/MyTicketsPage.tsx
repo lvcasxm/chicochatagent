@@ -1,15 +1,15 @@
 import { ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import type { MyTicket, MyTicketsResponse } from '@chicochat/shared';
+import type { MyTicket, MyTicketsResponse, TicketUpdate } from '@chicochat/shared';
 import { AppShell } from '../../app/layouts/AppShell';
-import { ButtonLink } from '../../components/Button';
+import { Button, ButtonLink } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { Notice } from '../../components/Notice';
 import { Skeleton } from '../../components/Skeleton';
 import { cx } from '../../lib/cx';
-import { fetchMyTickets } from '../../lib/my-tickets-api';
+import { fetchMyTickets, fetchTicketUpdates } from '../../lib/my-tickets-api';
 import { formatDateTime } from '../../lib/time';
 
 const NOTICES = {
@@ -18,6 +18,78 @@ const NOTICES = {
   glpi_unavailable:
     'O sistema de chamados está indisponível agora. Mostramos só os chamados abertos por aqui, sem o andamento.',
 } as const;
+
+function updateAuthor(update: TicketUpdate): string {
+  if (update.kind === 'solution') return 'Solução da equipe de TI';
+  return update.fromYou ? 'Você' : 'Equipe de TI';
+}
+
+/** Andamento do chamado: respostas da equipe e a solução, carregados ao abrir o chamado. */
+function TicketUpdates({ ticketId }: { ticketId: string }) {
+  const [updates, setUpdates] = useState<TicketUpdate[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    fetchTicketUpdates(ticketId).then(
+      (loaded) => active && setUpdates(loaded),
+      () => active && setFailed(true),
+    );
+    return () => {
+      active = false;
+    };
+  }, [ticketId, attempt]);
+
+  function retry() {
+    setFailed(false);
+    setUpdates(null);
+    setAttempt((value) => value + 1);
+  }
+
+  let body;
+  if (failed) {
+    body = (
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="type-small text-fg-muted">Não foi possível carregar o andamento agora.</p>
+        <Button variant="outline" onClick={retry}>
+          Tentar novamente
+        </Button>
+      </div>
+    );
+  } else if (updates === null) {
+    body = (
+      <div role="status">
+        <span className="sr-only">Carregando o andamento…</span>
+        <Skeleton className="h-12 w-full" />
+      </div>
+    );
+  } else if (updates.length === 0) {
+    body = <p className="type-small text-fg-muted">A equipe de TI ainda não respondeu.</p>;
+  } else {
+    body = (
+      <ol className="flex flex-col gap-3">
+        {updates.map((update, index) => (
+          <li key={index} className="flex flex-col gap-1 rounded-lg bg-surface p-4">
+            <span className="type-small text-fg-muted">
+              {updateAuthor(update)}
+              {update.at ? ` · ${formatDateTime(update.at)}` : ''}
+            </span>
+            {/* Texto plano: nunca interpretado como HTML nem como markdown. */}
+            <p className="break-words whitespace-pre-wrap">{update.text}</p>
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
+  return (
+    <section aria-label="Andamento do chamado" className="flex flex-col gap-3 pt-2">
+      <h3 className="type-label">Andamento</h3>
+      {body}
+    </section>
+  );
+}
 
 function TicketRow({ ticket }: { ticket: MyTicket }) {
   const [open, setOpen] = useState(false);
@@ -69,6 +141,7 @@ function TicketRow({ ticket }: { ticket: MyTicket }) {
           ) : (
             <p className="text-fg-muted">Sem descrição disponível.</p>
           )}
+          <TicketUpdates ticketId={ticket.id} />
         </div>
       )}
     </li>
