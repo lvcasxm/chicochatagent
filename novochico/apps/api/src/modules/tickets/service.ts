@@ -7,6 +7,8 @@ import {
   type CreateTicketRequest,
   type CreateTicketResponse,
   type TicketCheckResponse,
+  type TicketUpdate,
+  type TicketUpdatesResponse,
   type UserRole,
 } from '@chicochat/shared';
 import { GlpiError, type GlpiClient, type GlpiTicket } from '../../integrations/glpi/glpi';
@@ -51,6 +53,8 @@ export const TICKET_MESSAGES = {
     'Para abrir um chamado, o ChicoChat+ primeiro precisa entender o problema. Continue a conversa.',
   inProgress: 'Este chamado já está sendo aberto. Aguarde alguns instantes.',
   invalidIp: 'O IP informado não tem o formato esperado.',
+  updatesUnavailable: 'Não foi possível consultar o andamento agora. Tente de novo em instantes.',
+  notFound: 'Chamado não encontrado.',
 } as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -290,6 +294,45 @@ export function createTicketsService(deps: TicketsServiceDeps) {
       } catch (error) {
         logger.warn({ err: error }, 'Falha ao listar chamados no GLPI');
         return { tickets: localOnly(), notice: 'glpi_unavailable' };
+      }
+    },
+
+    /**
+     * Andamento de um chamado: as respostas da equipe e a solução, para quem pode ver o chamado
+     * (quem o abriu por aqui ou o solicitante no GLPI). Outro chamado recebe o mesmo 404 de um
+     * inexistente. Acompanhamentos privados da equipe nunca saem; o HTML do GLPI vira texto.
+     */
+    async updates(
+      actor: Pick<TicketActor, 'id' | 'email'>,
+      ticketId: string,
+    ): Promise<TicketUpdatesResponse> {
+      if (!glpi) throw new AppError('GLPI_UNAVAILABLE', 503, TICKET_MESSAGES.updatesUnavailable);
+      try {
+        const requesterId = await glpi.findRequesterId(actor.email);
+        const owned =
+          (await repository.hasUserTicket(actor.id, ticketId)) ||
+          (requesterId !== null &&
+            (await glpi.listTickets(requesterId)).some((ticket) => ticket.id === ticketId));
+        if (!owned) throw new AppError('TICKET_NOT_FOUND', 404, TICKET_MESSAGES.notFound);
+
+        const updates = (await glpi.listUpdates(ticketId)).flatMap((update): TicketUpdate[] => {
+          const text = update.isPrivate ? null : toPlainText(update.content);
+          if (!text) return [];
+          return [
+            {
+              kind: update.kind,
+              fromYou: requesterId !== null && update.authorId === requesterId,
+              text,
+              at: parseGlpiDate(update.date),
+            },
+          ];
+        });
+        updates.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
+        return { updates };
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        logger.warn({ err: error }, 'Falha ao consultar o andamento do chamado no GLPI');
+        throw new AppError('GLPI_UNAVAILABLE', 503, TICKET_MESSAGES.updatesUnavailable);
       }
     },
 

@@ -1,7 +1,9 @@
 import {
   myTicketsResponseSchema,
+  ticketUpdatesResponseSchema,
   transcriptResponseSchema,
   type MyTicketsResponse,
+  type TicketUpdate,
   type TranscriptResponse,
 } from '@chicochat/shared';
 import { ApiError, call } from './api';
@@ -10,6 +12,13 @@ export async function fetchMyTickets(): Promise<MyTicketsResponse> {
   const response = await call('/api/tickets/mine');
   if (!response.ok) throw new ApiError(response.status);
   return myTicketsResponseSchema.parse(await response.json());
+}
+
+/** Respostas da equipe e solução de um chamado, do mais antigo ao mais recente. */
+export async function fetchTicketUpdates(ticketId: string): Promise<TicketUpdate[]> {
+  const response = await call(`/api/tickets/mine/${encodeURIComponent(ticketId)}/updates`);
+  if (!response.ok) throw new ApiError(response.status);
+  return ticketUpdatesResponseSchema.parse(await response.json()).updates;
 }
 
 export async function fetchTranscript(token: string): Promise<TranscriptResponse> {

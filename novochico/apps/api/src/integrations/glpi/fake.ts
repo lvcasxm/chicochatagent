@@ -4,6 +4,7 @@ import {
   type GlpiFile,
   type GlpiTicket,
   type GlpiTicketInput,
+  type GlpiUpdate,
 } from './glpi';
 
 /**
@@ -26,6 +27,8 @@ export interface FakeGlpiOptions {
   createDelayMs?: number;
   /** Falha na leitura dos chamados (listagem e consulta individual). */
   readFails?: GlpiError;
+  /** Acompanhamentos e soluções de cada chamado, pelo número. */
+  updates?: Record<string, GlpiUpdate[]>;
   /** Chamados que já existiam no GLPI, abertos por outros meios (portal, telefone). */
   existing?: Array<GlpiTicket & { requesterId: number }>;
 }
@@ -127,6 +130,12 @@ export function createFakeGlpi(options: FakeGlpiOptions = {}) {
       const existing = (options.existing ?? []).find((t) => t.id === ticketId);
       if (!existing) return Promise.resolve(null);
       return Promise.resolve(withoutOwner(existing));
+    },
+
+    listUpdates(ticketId) {
+      reads.push(`updates:${ticketId}`);
+      if (options.readFails) return Promise.reject(options.readFails);
+      return Promise.resolve(options.updates?.[ticketId] ?? []);
     },
   };
 

@@ -5,6 +5,7 @@ import {
   type CreateTicketResponse,
   type MyTicketsResponse,
   type TicketCheckResponse,
+  type TicketUpdatesResponse,
 } from '@chicochat/shared';
 import { requireAuth } from '../../http/auth';
 import type { UserRateLimiter } from '../../http/user-rate-limit';
@@ -15,6 +16,8 @@ import type { TicketsService } from './service';
 const idParamSchema = z.object({ id: z.uuid() });
 /** Chave escolhida pelo cliente: opaca, mas com tamanho e alfabeto limitados. */
 const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_-]{8,100}$/);
+/** Número do chamado no GLPI. Fora desse formato, é o mesmo 404 de um chamado inexistente. */
+const ticketIdSchema = z.object({ ticketId: z.string().regex(/^\d{1,10}$/) });
 
 function conversationId(params: unknown): string {
   const parsed = idParamSchema.safeParse(params);
@@ -36,6 +39,18 @@ export function registerTicketsRoutes(
     async (request): Promise<MyTicketsResponse> => {
       const { user } = requireAuth(request);
       return deps.tickets.listMine({ id: user.id, email: user.email });
+    },
+  );
+
+  /** Andamento de um chamado do usuário: respostas da equipe e solução, sem os privados. */
+  app.get(
+    '/api/tickets/mine/:ticketId/updates',
+    { ...guarded, preHandler: deps.limits.guard('ticketUpdates') },
+    async (request): Promise<TicketUpdatesResponse> => {
+      const { user } = requireAuth(request);
+      const parsed = ticketIdSchema.safeParse(request.params);
+      if (!parsed.success) throw new AppError('TICKET_NOT_FOUND', 404, 'Chamado não encontrado.');
+      return deps.tickets.updates({ id: user.id, email: user.email }, parsed.data.ticketId);
     },
   );
 
