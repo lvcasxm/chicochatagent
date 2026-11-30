@@ -21,7 +21,7 @@ let counter = 0;
 /** Cria um usuário (com o aviso de privacidade aceito) e uma sessão, direto no banco do E2E. */
 export async function signIn(
   context: BrowserContext,
-  role: 'user' | 'admin' = 'user',
+  role: 'user' | 'tecnico' | 'admin' = 'user',
 ): Promise<{ email: string }> {
   counter += 1;
   const stamp = `${Date.now()}-${counter}`;
