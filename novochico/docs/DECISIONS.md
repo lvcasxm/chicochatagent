@@ -598,7 +598,7 @@ O número ADR-046 fica reservado à decisão de arquitetura (contexto completo, 
 - **Consequências e riscos:**
   - A imagem vai ao Google junto com o texto. Print de tela pode mostrar dados pessoais; isso agrava a `PEND-07` (envio ao Google e retenção).
   - O resumo do chamado continua só com o texto da conversa.
-  - O painel do administrador ainda não mostra a imagem na leitura da conversa.
+  - O painel do administrador mostra a imagem na leitura da conversa, por `GET /api/admin/conversations/:id/messages/:messageId/image` (só `admin`). A leitura da conversa já é auditada; a imagem não gera registro à parte.
 
 ## ADR-048 — Imagens da conversa anexadas ao chamado do GLPI
 

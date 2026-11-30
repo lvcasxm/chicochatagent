@@ -143,6 +143,8 @@ export const adminConversationDetailSchema = adminConversationRowSchema.extend({
       source: z.enum(MESSAGE_SOURCES).nullable(),
       content: z.string(),
       incomplete: z.boolean(),
+      /** Imagem anexada, servida em `/api/admin/conversations/:id/messages/:messageId/image`. */
+      hasImage: z.boolean(),
       createdAt: z.iso.datetime(),
     }),
   ),

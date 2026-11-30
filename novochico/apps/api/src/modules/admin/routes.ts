@@ -101,6 +101,18 @@ export function registerAdminRoutes(
   );
 
   app.get(
+    '/api/admin/conversations/:id/messages/:messageId/image',
+    adminOnly,
+    async (request, reply) => {
+      const id = idOf(request.params, 'IMAGE_NOT_FOUND', 'Imagem não encontrada.');
+      const messageId = z.uuid().safeParse((request.params as { messageId?: unknown }).messageId);
+      if (!messageId.success) throw new AppError('IMAGE_NOT_FOUND', 404, 'Imagem não encontrada.');
+      const image = await deps.admin.conversationImage(id, messageId.data);
+      return reply.header('content-type', image.mimeType).send(image.data);
+    },
+  );
+
+  app.get(
     '/api/admin/export/:type',
     { ...adminOnly, preHandler: deps.limits.guard('export') },
     async (request, reply) => {

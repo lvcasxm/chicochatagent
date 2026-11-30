@@ -248,3 +248,8 @@ export async function* evaluateDraft(
   });
   if (response.body) yield* readEvents<EvaluationEvent>(response.body);
 }
+
+/** Endereço da imagem anexada a uma mensagem, para a leitura da conversa no painel. */
+export function adminMessageImageUrl(conversationId: string, messageId: string): string {
+  return `/api/admin/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/image`;
+}

@@ -79,8 +79,9 @@ export function createAdminService(deps: {
         targetType: 'conversation',
         targetId: id,
       });
-      const [messages, tickets, feedback] = await Promise.all([
+      const [messages, withImage, tickets, feedback] = await Promise.all([
         repository.conversationMessages(id),
+        repository.conversationImageIds(id),
         repository.conversationTickets(id),
         repository.conversationFeedback(id),
       ]);
@@ -94,11 +95,22 @@ export function createAdminService(deps: {
           source: message.source,
           content: message.content,
           incomplete: message.incomplete,
+          hasImage: withImage.has(message.id),
           createdAt: iso(message.createdAt),
         })),
         tickets: tickets.map((ticket) => ({ ...ticket, createdAt: iso(ticket.createdAt) })),
         feedback,
       };
+    },
+
+    /**
+     * Imagem anexada a uma mensagem da conversa. A leitura da conversa já foi auditada ao abri-la;
+     * a imagem só sai se a mensagem for desta conversa.
+     */
+    async conversationImage(id: string, messageId: string) {
+      const image = await repository.conversationImage(id, messageId);
+      if (!image) throw new AppError('IMAGE_NOT_FOUND', 404, 'Imagem não encontrada.');
+      return image;
     },
 
     /**

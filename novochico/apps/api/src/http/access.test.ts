@@ -290,6 +290,7 @@ describe.skipIf(!TEST_DATABASE_URL)('controle de acesso', () => {
         'GET /api/admin/categories',
         'GET /api/admin/conversations',
         'GET /api/admin/conversations/:id',
+        'GET /api/admin/conversations/:id/messages/:messageId/image',
         'GET /api/admin/export/:type',
         'GET /api/admin/instructions',
         'GET /api/admin/instructions/versions/:version',

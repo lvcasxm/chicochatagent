@@ -414,6 +414,7 @@ describe('conversas', () => {
               source: null,
               content: 'Veja <img src=x onerror=alert(1)> e **negrito**',
               incomplete: false,
+              hasImage: false,
               createdAt: '2026-03-02T10:00:00.000Z',
             },
           ],
@@ -435,6 +436,34 @@ describe('conversas', () => {
     expect(container.querySelector('main img, main strong, main b')).toBeNull();
     expect(screen.getByText(/Chamado nº 9001/)).toBeTruthy();
     expect(screen.getByText(/Nota 3 de 5: Poderia ser mais rápido/)).toBeTruthy();
+  });
+
+  it('a imagem anexada aparece na leitura da conversa', async () => {
+    const MESSAGE_ID = 'a1111111-1111-4111-8111-111111111111';
+    mockApi({
+      [`GET /api/admin/conversations/${ID}`]: () =>
+        json(200, {
+          ...CONVERSATIONS.conversations[0],
+          messages: [
+            {
+              id: MESSAGE_ID,
+              role: 'user',
+              source: null,
+              content: 'Olha a tela',
+              incomplete: false,
+              hasImage: true,
+              createdAt: '2026-03-02T10:00:00.000Z',
+            },
+          ],
+          tickets: [],
+          feedback: null,
+        }),
+    });
+    renderAt(`/admin/conversas/${ID}`);
+    const image = await screen.findByRole('img', { name: 'Imagem anexada pela pessoa' });
+    expect(image.getAttribute('src')).toBe(
+      `/api/admin/conversations/${ID}/messages/${MESSAGE_ID}/image`,
+    );
   });
 
   it('conversa inexistente: mensagem própria', async () => {
