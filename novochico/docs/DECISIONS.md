@@ -598,7 +598,7 @@ O número ADR-046 fica reservado à decisão de arquitetura (contexto completo, 
 - **Consequências e riscos:**
   - A imagem vai ao Google junto com o texto. Print de tela pode mostrar dados pessoais; isso agrava a `PEND-07` (envio ao Google e retenção).
   - O resumo do chamado continua só com o texto da conversa.
-  - O painel do administrador ainda não mostra a imagem na leitura da conversa.
+  - O painel do administrador mostra a imagem na leitura da conversa, por `GET /api/admin/conversations/:id/messages/:messageId/image` (só `admin`). A leitura da conversa já é auditada; a imagem não gera registro à parte.
 
 ## ADR-048 — Imagens da conversa anexadas ao chamado do GLPI
 
@@ -615,4 +615,32 @@ Completa o item 7 da ADR-047.
   - Duas formas de falar com o GLPI. Se a API nova passar a receber arquivo, o envio migra para ela e a legada pode ser desligada.
   - A API legada precisa continuar habilitada na instância, e o IP do servidor do ChicoChat+ precisa estar coberto por um cliente de API (Configurar → Geral → API → Clientes de API).
   - Abrir o chamado fica mais lento quando há imagens: até três envios em sequência, cada um limitado por `GLPI_TIMEOUT_MS`.
+
+## ADR-049 — Espera sugerida pelo Google e resumo em segundo plano
+
+- **Contexto:** o estudo de robustez registrou sobrecargas do Google (137 respostas 503 em 234 execuções) e dois chamados abertos sem o resumo da IA. As tentativas usavam esperas fixas (1 e 3 s na conversa, 0,8 e 1,6 s no resumo), sem olhar a espera que o próprio Google informa, e o chamado aberto com a contingência ficava sem o resumo da IA para sempre.
+- **Decisão:**
+  1. **Ler a espera do Google.** O SDK põe o corpo da resposta na mensagem do erro; o `RetryInfo` traz `retryDelay` (ex.: `"39s"`), que vira `retryAfterMs` em 429 e 503.
+  2. **Conversa:** a próxima tentativa espera o maior entre a tabela e a sugestão, até 8 s. Acima disso, desiste na hora, sem gastar tentativas, e o 429 leva `Retry-After`.
+  3. **Resumo do chamado:** a mesma regra, até 10 s. Acima disso, o chamado abre com a contingência, sem fazer a pessoa esperar.
+  4. **Resumo em segundo plano:** a varredura periódica (5 min, já existente) procura chamados abertos com a contingência nas últimas 24 h e gera o resumo da IA a partir do retrato da conversa gravado na abertura. O resumo vai ao chamado como acompanhamento **privado**, para a equipe, com o contexto do solicitante (nome, setor e IP acrescentados no servidor, como na abertura). Até 3 tentativas por chamado; falha só gera aviso.
+  5. **Sem fila nem serviço novo:** o estado fica em duas colunas de `ticket_attempts` (`summary_retries` e `summary_regenerated_at`, migration 0003), e sobrevive a reinícios.
+- **Consequências e riscos:**
+  - A descrição original do chamado não é trocada: o resumo da IA chega como acompanhamento.
+  - Chamado de teste e chamado sem retrato da conversa não recebem resumo depois.
+  - Se o formato da mensagem de erro do SDK mudar, a espera deixa de ser lida e tudo volta às esperas fixas, sem quebrar.
+
+## ADR-050 — Avaliação do rascunho no painel
+
+- **Contexto:** a recomendação nº 1 do estudo de robustez é rodar a suíte de avaliação antes de publicar instruções novas. A suíte só existia como `npm run eval:chat`, contra as instruções iniciais, fora do alcance de quem edita o texto pelo painel.
+- **Decisão:**
+  1. **Os cenários saem do script** para `modules/chat/evaluation.ts`. O script e o painel usam o mesmo código e as mesmas verificações.
+  2. **"Avaliar" no rascunho:** `POST /api/admin/instructions/draft/evaluate`, em SSE, só para `admin`. Roda os cenários um por vez contra o rascunho, com pausa entre eles, e entrega cada resultado assim que sai: passou ou não, o motivo e o começo das respostas reprovadas.
+  3. **Nada é gravado**, como no ensaio: sem conversa, chamado, métrica nem auditoria. Fechar a tela interrompe a avaliação.
+  4. **Falha da IA num cenário** reprova aquele cenário e a avaliação segue. Erro que não adianta repetir (como chave inválida) não espera mais as novas tentativas.
+  5. **Limite:** 6 avaliações por hora por administrador, porque cada uma faz dezenas de chamadas à IA.
+  6. **Não bloqueia a publicação:** é uma conferência. A IA varia entre execuções, e um cenário pode falhar uma vez e passar na seguinte.
+- **Consequências e riscos:**
+  - Uma avaliação leva alguns minutos e gasta cota do Gemini.
+  - Os cenários verificam o comportamento esperado das instruções atuais. Mudar de propósito um encaminhamento (por exemplo, o link do guia do Sonner) reprova o cenário correspondente, que precisa ser atualizado junto.
 

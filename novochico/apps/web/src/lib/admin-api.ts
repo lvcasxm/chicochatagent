@@ -18,6 +18,7 @@ import {
   type AuditResponse,
   type CreateCategoryRequest,
   type EffectivePrompt,
+  type EvaluationEvent,
   type ExportType,
   type InsightsResponse,
   type InstructionVersion,
@@ -188,21 +189,11 @@ export async function fetchAudit(action: string, page: number): Promise<AuditRes
   return auditResponseSchema.parse(await response.json());
 }
 
-/**
- * Ensaio das instruções (SSE). Devolve os eventos já lidos; erro anterior ao primeiro trecho vira
- * `AdminApiError`.
- */
-export async function* rehearse(
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>,
-  signal: AbortSignal,
-): AsyncGenerator<RehearsalEvent, void, undefined> {
-  const response = await request('/api/admin/instructions/draft/rehearse', {
-    method: 'POST',
-    signal,
-    ...json({ messages }),
-  });
-  if (!response.body) return;
-  const reader = response.body.getReader();
+/** Lê um stream SSE e entrega cada evento já decodificado. Bloco malformado é ignorado. */
+async function* readEvents<T extends { event: string }>(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<T, void, undefined> {
+  const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   try {
@@ -217,7 +208,7 @@ export async function* rehearse(
         const raw = /^data: (.+)$/m.exec(block)?.[1];
         if (name && raw !== undefined) {
           try {
-            yield { event: name, data: JSON.parse(raw) as never } as RehearsalEvent;
+            yield { event: name, data: JSON.parse(raw) as never } as unknown as T;
           } catch {
             // Bloco malformado: ignora.
           }
@@ -229,4 +220,36 @@ export async function* rehearse(
   } finally {
     reader.releaseLock();
   }
+}
+
+/**
+ * Ensaio das instruções (SSE). Devolve os eventos já lidos; erro anterior ao primeiro trecho vira
+ * `AdminApiError`.
+ */
+export async function* rehearse(
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+  signal: AbortSignal,
+): AsyncGenerator<RehearsalEvent, void, undefined> {
+  const response = await request('/api/admin/instructions/draft/rehearse', {
+    method: 'POST',
+    signal,
+    ...json({ messages }),
+  });
+  if (response.body) yield* readEvents<RehearsalEvent>(response.body);
+}
+
+/** Avaliação do rascunho (SSE): um evento por cenário. Erro antes de começar vira `AdminApiError`. */
+export async function* evaluateDraft(
+  signal: AbortSignal,
+): AsyncGenerator<EvaluationEvent, void, undefined> {
+  const response = await request('/api/admin/instructions/draft/evaluate', {
+    method: 'POST',
+    signal,
+  });
+  if (response.body) yield* readEvents<EvaluationEvent>(response.body);
+}
+
+/** Endereço da imagem anexada a uma mensagem, para a leitura da conversa no painel. */
+export function adminMessageImageUrl(conversationId: string, messageId: string): string {
+  return `/api/admin/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/image`;
 }

@@ -217,6 +217,37 @@ describe('resumo: tentativas', () => {
     expect(jsonCalls).toHaveLength(3);
   });
 
+  it('respeita a espera curta sugerida pelo Google entre as tentativas', async () => {
+    const { client, jsonCalls } = createScriptedLlm(
+      [],
+      [new LlmError('rate_limited', { retryAfterMs: 4000 }), valid()],
+    );
+    const pending = summarizeWithLlm({
+      ...base,
+      llm: client,
+      signal: new AbortController().signal,
+    });
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(jsonCalls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await pending)?.source).toBe('llm');
+  });
+
+  it('espera longa sugerida pelo Google: desiste na hora (a contingência assume)', async () => {
+    const { client, jsonCalls } = createScriptedLlm(
+      [],
+      [new LlmError('rate_limited', { retryAfterMs: 30_000 }), valid()],
+    );
+    const pending = summarizeWithLlm({
+      ...base,
+      llm: client,
+      signal: new AbortController().signal,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await pending).toBeNull();
+    expect(jsonCalls).toHaveLength(1);
+  });
+
   it('depois de três falhas devolve nulo (o serviço usa a contingência)', async () => {
     const failures: number[] = [];
     const { client, jsonCalls } = createScriptedLlm([], [null, null, null, valid()]);

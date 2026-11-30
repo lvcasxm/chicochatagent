@@ -199,6 +199,29 @@ describe('toLlmError', () => {
     expect(error.retryable).toBe(retryable);
   });
 
+  it('guarda a espera sugerida pelo Google (RetryInfo), em milissegundos', () => {
+    // Corpo real de uma sobrecarga do Gemini, como o SDK o põe na mensagem.
+    const body = {
+      error: {
+        code: 429,
+        status: 'RESOURCE_EXHAUSTED',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '39.2s' }],
+      },
+    };
+    const limited = toLlmError(new ApiError({ message: JSON.stringify(body), status: 429 }), live);
+    expect(limited).toMatchObject({ kind: 'rate_limited', retryAfterMs: 39_200 });
+
+    const overloaded = toLlmError(
+      new ApiError({ message: '{"error":{"details":[{"retryDelay":"2s"}]}}', status: 503 }),
+      live,
+    );
+    expect(overloaded).toMatchObject({ kind: 'unavailable', retryAfterMs: 2000, retryable: true });
+
+    expect(toLlmError(new ApiError({ message: 'x', status: 429 }), live).retryAfterMs).toBe(
+      undefined,
+    );
+  });
+
   it('erro de rede é indisponível e vale repetir', () => {
     const error = toLlmError(new TypeError('fetch failed'), live);
     expect(error.kind).toBe('unavailable');

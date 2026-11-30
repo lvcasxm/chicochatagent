@@ -156,6 +156,54 @@ describe('Meus chamados', () => {
     expect(await screen.findByRole('button', { name: /Chamado nº 1001/ })).toBeTruthy();
   });
 
+  it('ao abrir, mostra o andamento: respostas da equipe, da pessoa e a solução, em texto', async () => {
+    mockApi({
+      'GET /api/tickets/mine': () => json(200, TICKETS),
+      'GET /api/tickets/mine/1001/updates': () =>
+        json(200, {
+          updates: [
+            {
+              kind: 'followup',
+              fromYou: false,
+              text: 'Vou ao setor <b>agora</b>',
+              at: '2026-03-02T15:00:00.000Z',
+            },
+            {
+              kind: 'followup',
+              fromYou: true,
+              text: 'Continua offline',
+              at: '2026-03-02T16:00:00.000Z',
+            },
+            { kind: 'solution', fromYou: false, text: 'Cabo trocado.', at: null },
+          ],
+        }),
+    });
+    const { container } = renderAt('/chamados');
+    await userEvent.click(await screen.findByRole('button', { name: /Chamado nº 1001/ }));
+    const section = await screen.findByRole('region', { name: 'Andamento do chamado' });
+    const items = await within(section).findAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringMatching(/^Equipe de TI · 02\/03\/2026,? 12:00Vou ao setor <b>agora<\/b>$/),
+      expect.stringMatching(/^Você · 02\/03\/2026,? 13:00Continua offline$/),
+      'Solução da equipe de TICabo trocado.',
+    ]);
+    expect(container.querySelector('main b')).toBeNull();
+  });
+
+  it('sem respostas, diz que a equipe ainda não respondeu; falha tem "Tentar novamente"', async () => {
+    let attempt = 0;
+    mockApi({
+      'GET /api/tickets/mine': () => json(200, TICKETS),
+      'GET /api/tickets/mine/1001/updates': () =>
+        ++attempt === 1 ? json(503, {}) : json(200, { updates: [] }),
+    });
+    renderAt('/chamados');
+    await userEvent.click(await screen.findByRole('button', { name: /Chamado nº 1001/ }));
+    expect(await screen.findByText('Não foi possível carregar o andamento agora.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /tentar novamente/i }));
+    expect(await screen.findByText('A equipe de TI ainda não respondeu.')).toBeTruthy();
+  });
+
   it('sem login, leva ao login e volta', async () => {
     mockApi({ 'GET /api/me': () => json(401, {}) });
     renderAt('/chamados');

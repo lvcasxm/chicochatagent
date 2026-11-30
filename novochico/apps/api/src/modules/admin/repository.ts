@@ -5,6 +5,7 @@ import {
   auditLog,
   conversations,
   feedbacks,
+  messageImages,
   messages,
   ticketAttempts,
   users,
@@ -247,6 +248,29 @@ export function createAdminRepository(orm: OrmClient) {
         .from(messages)
         .where(eq(messages.conversationId, conversationId))
         .orderBy(asc(messages.createdAt), asc(messages.id));
+    },
+
+    /** Mensagens da conversa que têm imagem (só os identificadores). */
+    async conversationImageIds(conversationId: string): Promise<Set<string>> {
+      const rows = await orm
+        .select({ messageId: messageImages.messageId })
+        .from(messageImages)
+        .innerJoin(messages, eq(messages.id, messageImages.messageId))
+        .where(eq(messages.conversationId, conversationId));
+      return new Set(rows.map((row) => row.messageId));
+    },
+
+    /** A imagem da mensagem, só se a mensagem for desta conversa. */
+    async conversationImage(conversationId: string, messageId: string) {
+      const [row] = await orm
+        .select({ mimeType: messageImages.mimeType, data: messageImages.data })
+        .from(messageImages)
+        .innerJoin(messages, eq(messages.id, messageImages.messageId))
+        .where(
+          and(eq(messageImages.messageId, messageId), eq(messages.conversationId, conversationId)),
+        )
+        .limit(1);
+      return row ?? null;
     },
 
     conversationTickets(conversationId: string) {

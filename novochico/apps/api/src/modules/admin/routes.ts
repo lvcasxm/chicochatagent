@@ -32,6 +32,7 @@ import { requireAuth } from '../../http/auth';
 import { AppError } from '../../lib/errors';
 import { parseInput } from '../../lib/validation';
 import type { UserRateLimiter } from '../../http/user-rate-limit';
+import type { EvaluationService } from '../chat';
 import type { MetricsService } from '../analytics';
 import type { RehearsalService } from '../chat';
 import type { CategoriesAdmin, InstructionsAdmin } from '../content';
@@ -56,6 +57,7 @@ export function registerAdminRoutes(
     instructions: InstructionsAdmin;
     categories: CategoriesAdmin;
     rehearsal: RehearsalService;
+    evaluation: EvaluationService;
     limits: UserRateLimiter;
     now: () => Date;
   },
@@ -95,6 +97,18 @@ export function registerAdminRoutes(
     async (request): Promise<AdminConversationDetail> => {
       const id = idOf(request.params, 'CONVERSATION_NOT_FOUND', 'Conversa não encontrada.');
       return deps.admin.readConversation(actor(request), id);
+    },
+  );
+
+  app.get(
+    '/api/admin/conversations/:id/messages/:messageId/image',
+    adminOnly,
+    async (request, reply) => {
+      const id = idOf(request.params, 'IMAGE_NOT_FOUND', 'Imagem não encontrada.');
+      const messageId = z.uuid().safeParse((request.params as { messageId?: unknown }).messageId);
+      if (!messageId.success) throw new AppError('IMAGE_NOT_FOUND', 404, 'Imagem não encontrada.');
+      const image = await deps.admin.conversationImage(id, messageId.data);
+      return reply.header('content-type', image.mimeType).send(image.data);
     },
   );
 
@@ -225,6 +239,44 @@ export function registerAdminRoutes(
       if (!raw.destroyed && !raw.writableEnded) raw.end();
     }
   });
+
+  /**
+   * Avaliação do rascunho em SSE (ADR-050): os cenários do Anexo D contra o rascunho, um evento por
+   * cenário. Nada é gravado. Fechar a tela interrompe a avaliação.
+   */
+  app.post(
+    '/api/admin/instructions/draft/evaluate',
+    { ...adminOnly, preHandler: deps.limits.guard('evaluation') },
+    async (request, reply) => {
+      const draft = await deps.instructions.draftContent();
+      if (!draft) throw new AppError('NO_DRAFT', 409, 'Crie um rascunho antes de avaliar.');
+
+      const abort = new AbortController();
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) abort.abort();
+      });
+      const run = deps.evaluation.start({ instructions: draft.content, signal: abort.signal });
+
+      reply.hijack();
+      const { raw } = reply;
+      raw.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+        'x-request-id': request.id,
+      });
+      try {
+        for await (const { event, data } of run.events) {
+          if (!raw.destroyed && !raw.writableEnded) {
+            raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          }
+        }
+      } finally {
+        if (!raw.destroyed && !raw.writableEnded) raw.end();
+      }
+    },
+  );
 
   app.get('/api/admin/prompt', adminOnly, (): Promise<EffectivePrompt> => {
     return deps.admin.effectivePrompt();

@@ -5,6 +5,7 @@ import {
   type GlpiFile,
   type GlpiTicket,
   type GlpiTicketInput,
+  type GlpiUpdate,
 } from './glpi';
 
 export interface GlpiHttpOptions {
@@ -91,6 +92,19 @@ function idOf(value: unknown): number | null {
 }
 
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+function toUpdate(kind: GlpiUpdate['kind'], item: unknown): GlpiUpdate | null {
+  const raw = item as Record<string, unknown> | null;
+  if (asId(raw?.id) === null) return null;
+  return {
+    kind,
+    content: text(raw?.content),
+    date: text(raw?.date) ?? text(raw?.date_creation),
+    authorId: idOf(raw?.user),
+    // Na dúvida, privado: um valor fora do esperado não pode expor nota interna da equipe.
+    isPrivate: kind === 'followup' && raw?.is_private !== false && raw?.is_private !== 0,
+  };
+}
 
 function toTicket(item: unknown): GlpiTicket | null {
   const raw = item as Record<string, unknown> | null;
@@ -279,6 +293,48 @@ export function createGlpiClient(options: GlpiHttpOptions): GlpiClient {
       return toTicket(
         body && typeof body === 'object' && 'data' in body && body.data ? body.data : body,
       );
+    },
+
+    async addPrivateFollowup(ticketId, content) {
+      let response: Response;
+      try {
+        response = await send(
+          'POST',
+          `/api.php/Assistance/Ticket/${encodeURIComponent(ticketId)}/Timeline/Followup`,
+          { content, is_private: true },
+        );
+      } catch (error) {
+        if (error instanceof GlpiError) throw error;
+        throw new GlpiError(isTimeout(error) ? 'GLPI_TIMEOUT' : 'GLPI_UNAVAILABLE', {
+          cause: error,
+        });
+      }
+      if (response.status === 401 || response.status === 403) {
+        token = null;
+        throw new GlpiError('GLPI_AUTH', { httpStatus: response.status });
+      }
+      if (!response.ok) throw new GlpiError('GLPI_SERVER', { httpStatus: response.status });
+    },
+
+    async listUpdates(ticketId) {
+      const base = `/api.php/Assistance/Ticket/${encodeURIComponent(ticketId)}/Timeline`;
+      const updates: GlpiUpdate[] = [];
+      for (const [kind, path] of [
+        ['followup', 'Followup'],
+        ['solution', 'Solution'],
+      ] as const) {
+        const response = await read(`${base}/${path}`);
+        if (response.status === 404) return [];
+        if (response.status === 401 || response.status === 403) {
+          throw new GlpiError('GLPI_AUTH', { httpStatus: response.status });
+        }
+        if (!response.ok) throw new GlpiError('GLPI_SERVER', { httpStatus: response.status });
+        for (const item of extractList(await response.json().catch(() => null))) {
+          const update = toUpdate(kind, item);
+          if (update) updates.push(update);
+        }
+      }
+      return updates;
     },
 
     async attachRequester(ticketId, requesterId) {

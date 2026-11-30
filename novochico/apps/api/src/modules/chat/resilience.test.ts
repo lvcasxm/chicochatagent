@@ -74,6 +74,34 @@ describe('tentativas', () => {
     expect(calls()).toBe(3);
   });
 
+  it('respeita a espera curta sugerida pelo Google antes de tentar de novo', async () => {
+    const { client, calls } = clientWith([
+      fail(new LlmError('rate_limited', { retryAfterMs: 5000 })),
+      ok('Funcionou'),
+    ]);
+    const llm = withResilience(client);
+    const pending = collect(llm.streamChat({ ...INPUT, signal: new AbortController().signal }));
+
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(calls()).toBe(1); // A tabela diria 1 s; o Google pediu 5 s.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toBe('Funcionou');
+    expect(calls()).toBe(2);
+  });
+
+  it('espera longa sugerida pelo Google: desiste na hora e entrega a espera', async () => {
+    const { client, calls } = clientWith([
+      fail(new LlmError('rate_limited', { retryAfterMs: 40_000 })),
+      ok('não chega aqui'),
+    ]);
+    const llm = withResilience(client);
+    const error = await collect(
+      llm.streamChat({ ...INPUT, signal: new AbortController().signal }),
+    ).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: 'rate_limited', retryAfterMs: 40_000 });
+    expect(calls()).toBe(1);
+  });
+
   it('desiste depois de três tentativas e entrega o último erro', async () => {
     const { client, calls } = clientWith([fail(new LlmError('unavailable'))]);
     const llm = withResilience(client);

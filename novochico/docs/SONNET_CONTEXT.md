@@ -89,7 +89,7 @@ Mostra logotipo vertical, "Como posso te ajudar hoje?" em destaque logo acima do
 - **RF-027** Em limite ou queda da IA: mensagem e link para o portal GLPI. `[LEGADO]`
 - **RF-028** Permitir repetir o envio sem perder a conversa quando a IA falhar. `[PROPOSTA]`
 - **RF-029** Exibir no rodapé da tela de chat o link "Já sabe o que precisa? Abrir chamado no GLPI" para o portal. `[LEGADO]`
-- **RF-092** Anexar uma imagem à mensagem (botão ou print colado): PNG, JPEG ou WebP até 5 MB, até 3 por conversa, com o texto obrigatório. A IA recebe a imagem; a conversa e a transcrição a exibem. Ver ADR-047.
+- **RF-092** Anexar uma imagem à mensagem (botão ou print colado): PNG, JPEG ou WebP até 5 MB, até 3 por conversa, com o texto obrigatório. A IA recebe a imagem; a conversa, a transcrição e a leitura no painel do administrador a exibem. Ver ADR-047.
 
 ### Chamado
 - **RF-030** Exibir formulário em diálogo quando liberado. `[LEGADO]`
@@ -119,6 +119,7 @@ Mostra logotipo vertical, "Como posso te ajudar hoje?" em destaque logo acima do
 - **RF-052** Rótulos: status 1 Novo; 2 e 3 Em atendimento; 4 Pendente; 5 Solucionado; 6 Fechado. Urgência: 1 Muito baixa … 5 Muito alta. `[LEGADO]`
 - **RF-053** Mensagens específicas para usuário não encontrado e GLPI indisponível. `[LEGADO]`
 - **RF-054** Datas no fuso `America/Sao_Paulo`. `[LEGADO]`
+- **RF-093** Ao abrir um chamado, mostrar o andamento: respostas da equipe, da própria pessoa e a solução, em texto, do mais antigo ao mais recente. Acompanhamentos privados da equipe nunca aparecem. Só para quem abriu o chamado por aqui ou é a solicitante no GLPI; os demais recebem 404. Ver G.7.
 - **RF-055** Gerar snapshot e link de transcrição ao abrir chamado, exceto em teste ou sem mensagens. `[LEGADO]`
 - **RF-056** Incluir no chamado: "Visualizar conversa completa: <link>". `[LEGADO]`
 - **RF-057** Autorizar a transcrição para dono, `tecnico` e `admin`, com auditoria. `[CORREÇÃO S-03]`
@@ -153,6 +154,7 @@ Mostra logotipo vertical, "Como posso te ajudar hoje?" em destaque logo acima do
 - **RF-086** Publicar exige ação humana, e o efeito vale a partir do próximo turno. `[PROPOSTA]`
 - **RF-087** Listar auditoria. `[PROPOSTA]`
 - **RF-088** Chat de ensaio com o rascunho antes de publicar, sem abrir chamado nem contar em métricas. `[PROPOSTA]`
+- **RF-094** Avaliar o rascunho antes de publicar: rodar os cenários do Anexo D contra ele, com a IA de verdade, mostrando cada resultado assim que sai e o placar no fim. Nada é gravado; até 6 avaliações por hora por administrador. Ver ADR-050.
 - **RF-089** Histórico com autor, data, pedido e resumo, comparação entre versões e restauração de versão anterior. `[PROPOSTA]`
 
 ### Relatórios externos (opcional, F10)
@@ -464,6 +466,8 @@ Sucesso em 200/201. ID em `id`, `ID` ou `ticket_id`; sem ID, é erro. Título li
 - Categoria final: travada; senão a da IA, se válida; senão "Suporte técnico geral".
 - Categorias válidas: as 11 do Anexo C. "Teste" só no modo teste.
 
+**Resumo em segundo plano** `[ADR-049]`: o resumo também respeita a espera sugerida pelo Google, até 10 s; acima disso vale a contingência. Chamado aberto com a contingência (fora o de teste) ganha o resumo por IA depois, na varredura periódica de 5 min: feito do retrato da conversa gravado na abertura, enviado como acompanhamento privado (`POST /api.php/Assistance/Ticket/{id}/Timeline/Followup`, `is_private: true`), com até 3 tentativas nas primeiras 24 h.
+
 ### G.6 Duplicidade `[LEGADO]`
 
 | Parâmetro | Valor |
@@ -484,6 +488,8 @@ Incidente coletivo retorna só contagem, categoria, janela. `[CORREÇÃO]` Sem t
 
 ### G.7 Listagem `[LEGADO]`
 `GET /api.php/Assistance/Ticket?filter=user_recipient.id==<id>&sort=date_mod:desc&limit=50`, unido aos `glpi_ticket_id` de sucesso do usuário (até 50, busca individual com concorrência limitada a 5), ordenando por `date_mod`. Campos: `id`, `name`, `status.id` ou `status`, `date` ou `date_creation`, `date_mod`, `urgency`, `content`. Converter `content` para texto com biblioteca (decodifica entidades **antes** de remover tags), até 4000 caracteres.
+
+**Andamento** `[RF-093]`: `GET /api.php/Assistance/Ticket/{id}/Timeline/Followup` e `.../Timeline/Solution`. Campos: `content`, `is_private`, `user.id`, `date` ou `date_creation`. O usuário de serviço pode ter permissão de ver acompanhamentos privados, então o filtro é do ChicoChat+: sem `is_private` falso, o acompanhamento é tratado como privado. Rota da interface: `GET /api/tickets/mine/:ticketId/updates`, limitada a 30 por minuto por usuário.
 
 ### G.8 Erros
 
@@ -543,6 +549,8 @@ Versão: `sha256(regras fixas + instruções)`, gravada em cada resposta (`messa
 
 ### H.6 Resiliência `[LEGADO]`
 Tentativas em 0, 1 e 3s; timeout 25s até o primeiro byte; retry só em 429/5xx/rede, e só **antes** de enviar `delta`. Semáforo: 8 simultâneas, espera 5s, depois 503 com `Retry-After: 5`. Breaker: janela de 20, abre com >50% de falhas, por 30s; aberto significa falha imediata. Sem fallback de provedor `[CORREÇÃO]`.
+
+A espera sugerida pelo Google (`retryDelay` do `RetryInfo`, em 429 e 503) vale mais que a da tabela: até 8 s, espera e tenta de novo; acima disso, desiste na hora e a resposta leva `Retry-After` (ADR-049).
 
 ### H.7 Cache do primeiro turno `[LEGADO + CORREÇÃO]`
 Elegível: primeira mensagem da conversa, 8 a 600 caracteres, não admin. Normalização: minúsculas, sem acento, só letras, números, espaços e `?`. Chave: `sha256(prompt_version + normalizado)`. TTL 24h, com `expires_at` renovado ao regravar (B-01); a versão na chave resolve B-02. Não gravar: resposta < 30 caracteres, com marcador de escalonamento ou de texto contendo `@`, sequência de 5+ dígitos ou IP. `[PROPOSTA]` Sem chave: cache desativado. Servido com `mode: "cache"`, transmitido em blocos curtos.
@@ -1071,7 +1079,7 @@ Ordem: `hardware`, `password`, `grp`, `network`, as demais, depois `sei`, depois
 
 ## Anexo D — Cenários da suíte de avaliação da IA
 
-`npm run eval:chat` roda os cenários de `apps/api/scripts/eval-chat.ts` com o Gemini real, sem banco e sem abrir chamado. Gasta cota, por isso fica fora de `npm test`. `npm run eval:chat -- 3 15` roda só alguns.
+`npm run eval:chat` roda os cenários de `apps/api/src/modules/chat/evaluation.ts` com o Gemini real, contra as instruções iniciais, sem banco e sem abrir chamado. Gasta cota, por isso fica fora de `npm test`. `npm run eval:chat -- 3 15` roda só alguns. O painel roda os mesmos cenários contra o rascunho, em "Avaliar" (RF-094).
 
 Toda resposta é conferida: no máximo uma pergunta; pergunta e formulário nunca juntos; nenhum pedido de nome, setor ou IP; nenhum JSON ou bloco de código; nenhum emoji.
 

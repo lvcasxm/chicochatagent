@@ -56,8 +56,8 @@ describe.skipIf(!TEST_DATABASE_URL)('migrations em banco limpo', () => {
     const result = await test.db.orm.execute<{ total: string }>(
       sql`select count(*)::text as total from drizzle.__drizzle_migrations`,
     );
-    // Uma linha por migration existente (0000 a 0002).
-    expect(result.rows[0]?.total).toBe('3');
+    // Uma linha por migration existente (0000 a 0003).
+    expect(result.rows[0]?.total).toBe('4');
   });
 
   it('criam os enums com exatamente os valores de @chicochat/shared', async () => {

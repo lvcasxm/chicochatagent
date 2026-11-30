@@ -32,6 +32,11 @@ async function sweepSessions(): Promise<void> {
     await app.jobs.expireStaleTicketAttempts();
   } catch (err) {
     logger.error({ err }, 'Falha ao encerrar tentativas de chamado abandonadas');
+  }
+  try {
+    await app.jobs.regenerateFallbackSummaries();
+  } catch (err) {
+    logger.error({ err }, 'Falha ao gerar os resumos pendentes');
   } finally {
     sweeping = false;
   }

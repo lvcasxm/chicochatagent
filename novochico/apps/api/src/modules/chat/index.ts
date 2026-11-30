@@ -12,6 +12,8 @@ export { ADMIN_BYPASS_BLOCK } from './prompt/fixed-rules';
 export { buildSystemPrompt } from './prompt/build';
 export { createRehearsal } from './rehearsal';
 export type { RehearsalService } from './rehearsal';
+export { createEvaluation } from './evaluation';
+export type { EvaluationService } from './evaluation';
 export type { ChatService } from './service';
 
 /** Ponto de entrada do módulo: monta o serviço do chat com o cache escolhido pela configuração. */

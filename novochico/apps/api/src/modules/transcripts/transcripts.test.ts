@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   PRIVACY_NOTICE_VERSION,
   myTicketsResponseSchema,
+  ticketUpdatesResponseSchema,
   transcriptResponseSchema,
   type UserRole,
 } from '@chicochat/shared';
@@ -63,6 +64,8 @@ describe.skipIf(!TEST_DATABASE_URL)('Meus chamados e transcrição', () => {
     listTickets: (id) => glpiFake.client.listTickets(id),
     getTicket: (id) => glpiFake.client.getTicket(id),
     attachFile: (id, f) => glpiFake.client.attachFile(id, f),
+    addPrivateFollowup: (id, t) => glpiFake.client.addPrivateFollowup(id, t),
+    listUpdates: (id) => glpiFake.client.listUpdates(id),
   };
   let summary = createScriptedLlm([], [LLM_SUMMARY]);
   const summaryProxy: LlmClient = {
@@ -188,6 +191,126 @@ describe.skipIf(!TEST_DATABASE_URL)('Meus chamados e transcrição', () => {
       url: `/api/transcripts/${token}`,
       headers: who ? headers(who) : {},
     });
+
+  describe('andamento do chamado', () => {
+    const updatesOf = (who: Actor, ticketId: string) =>
+      app.inject({
+        method: 'GET',
+        url: `/api/tickets/mine/${ticketId}/updates`,
+        headers: headers(who),
+      });
+
+    it('mostra as respostas da equipe e a solução, em texto e em ordem, sem os privados', async () => {
+      const who = await actor();
+      const requesterId = (await glpiFake.client.findRequesterId(who.user.email)) ?? 0;
+      setGlpi({
+        updates: {
+          '1000': [
+            {
+              kind: 'solution',
+              content: '<p>Cabo <b>trocado</b>.</p>',
+              date: '2026-03-02 15:00:00',
+              authorId: 9,
+              isPrivate: false,
+            },
+            {
+              kind: 'followup',
+              content: 'NOTA-INTERNA da equipe',
+              date: '2026-03-02 13:00:00',
+              authorId: 9,
+              isPrivate: true,
+            },
+            {
+              kind: 'followup',
+              content: 'Ainda sem internet aqui',
+              date: '2026-03-02 14:00:00',
+              authorId: requesterId,
+              isPrivate: false,
+            },
+            {
+              kind: 'followup',
+              content: '<p>Vou ao setor &amp; verifico</p>',
+              date: '2026-03-02 12:00:00',
+              authorId: 9,
+              isPrivate: false,
+            },
+            {
+              kind: 'followup',
+              content: '<p> </p>',
+              date: '2026-03-02 12:30:00',
+              authorId: 9,
+              isPrivate: false,
+            },
+          ],
+        },
+      });
+      await openAndGetToken(who);
+
+      const response = await updatesOf(who, '1000');
+      expect(response.statusCode).toBe(200);
+      expect(ticketUpdatesResponseSchema.parse(response.json()).updates).toEqual([
+        {
+          kind: 'followup',
+          fromYou: false,
+          text: 'Vou ao setor & verifico',
+          at: '2026-03-02T15:00:00.000Z',
+        },
+        {
+          kind: 'followup',
+          fromYou: true,
+          text: 'Ainda sem internet aqui',
+          at: '2026-03-02T17:00:00.000Z',
+        },
+        { kind: 'solution', fromYou: false, text: 'Cabo trocado.', at: '2026-03-02T18:00:00.000Z' },
+      ]);
+      expect(response.body).not.toContain('NOTA-INTERNA');
+    });
+
+    it('outra pessoa e número inválido recebem 404, sem consultar o andamento', async () => {
+      const owner = await actor();
+      const other = await actor();
+      await openAndGetToken(owner);
+      expect((await updatesOf(other, '1000')).statusCode).toBe(404);
+      expect((await updatesOf(owner, '999999')).statusCode).toBe(404);
+      expect((await updatesOf(owner, 'abc')).statusCode).toBe(404);
+      expect(glpiFake.reads.some((r) => r.startsWith('updates:'))).toBe(false);
+    });
+
+    it('vale para chamado aberto por outros meios em que a pessoa é a solicitante', async () => {
+      const who = await actor();
+      const requesterId = (await glpiFake.client.findRequesterId(who.user.email)) ?? 0;
+      setGlpi({
+        updates: {
+          '300': [
+            { kind: 'followup', content: 'Em análise', date: null, authorId: 9, isPrivate: false },
+          ],
+        },
+      });
+      existing.push({
+        requesterId,
+        id: '300',
+        title: 'Teclado quebrado',
+        statusId: 2,
+        createdAt: null,
+        updatedAt: null,
+        urgency: 3,
+        content: null,
+      });
+      const body = ticketUpdatesResponseSchema.parse((await updatesOf(who, '300')).json());
+      expect(body.updates).toEqual([
+        { kind: 'followup', fromYou: false, text: 'Em análise', at: null },
+      ]);
+    });
+
+    it('GLPI fora do ar: 503 com mensagem simples', async () => {
+      const who = await actor();
+      await openAndGetToken(who);
+      setGlpi({ readFails: new GlpiError('GLPI_UNAVAILABLE') });
+      const response = await updatesOf(who, '1000');
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({ error: { code: 'GLPI_UNAVAILABLE' } });
+    });
+  });
 
   describe('GET /api/tickets/mine', () => {
     it('lista os chamados abertos pelo sistema, com status, urgência e descrição em texto', async () => {
@@ -488,7 +611,10 @@ describe.skipIf(!TEST_DATABASE_URL)('Meus chamados e transcrição', () => {
         sector: 'Secretaria de Saúde',
       });
       expect(body.summary).toBe(
-        SECTIONS.replace('Contexto:\n', 'Contexto:\nSolicitante: Maria Silva Santos. Setor: Secretaria de Saúde. IP da máquina: 10.1.2.30.\n'),
+        SECTIONS.replace(
+          'Contexto:\n',
+          'Contexto:\nSolicitante: Maria Silva Santos. Setor: Secretaria de Saúde. IP da máquina: 10.1.2.30.\n',
+        ),
       );
       expect(body.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
       expect(response.body).not.toContain(who.user.email);

@@ -143,6 +143,8 @@ export const adminConversationDetailSchema = adminConversationRowSchema.extend({
       source: z.enum(MESSAGE_SOURCES).nullable(),
       content: z.string(),
       incomplete: z.boolean(),
+      /** Imagem anexada, servida em `/api/admin/conversations/:id/messages/:messageId/image`. */
+      hasImage: z.boolean(),
       createdAt: z.iso.datetime(),
     }),
   ),
@@ -368,6 +370,23 @@ export type RehearsalEvent =
   | { event: 'marker'; data: { kind: 'resolution_attempt' | 'open_ticket_form' } }
   | { event: 'done'; data: Record<string, never> }
   | { event: 'error'; data: { code: string; message: string } };
+
+/** Eventos da avaliação do rascunho (ADR-050): um por cenário, assim que termina. */
+export type EvaluationEvent =
+  | { event: 'start'; data: { total: number } }
+  | {
+      event: 'result';
+      data: {
+        id: string;
+        name: string;
+        passed: boolean;
+        /** O que não saiu como esperado; vazio quando passou. */
+        problems: string[];
+        /** Começo de cada resposta do agente, só nos cenários reprovados. */
+        replies: string[];
+      };
+    }
+  | { event: 'done'; data: { passed: number; total: number } };
 
 export const effectivePromptSchema = z.object({
   /** Prompt que o agente recebe para um servidor comum. */

@@ -414,6 +414,7 @@ describe('conversas', () => {
               source: null,
               content: 'Veja <img src=x onerror=alert(1)> e **negrito**',
               incomplete: false,
+              hasImage: false,
               createdAt: '2026-03-02T10:00:00.000Z',
             },
           ],
@@ -435,6 +436,34 @@ describe('conversas', () => {
     expect(container.querySelector('main img, main strong, main b')).toBeNull();
     expect(screen.getByText(/Chamado nº 9001/)).toBeTruthy();
     expect(screen.getByText(/Nota 3 de 5: Poderia ser mais rápido/)).toBeTruthy();
+  });
+
+  it('a imagem anexada aparece na leitura da conversa', async () => {
+    const MESSAGE_ID = 'a1111111-1111-4111-8111-111111111111';
+    mockApi({
+      [`GET /api/admin/conversations/${ID}`]: () =>
+        json(200, {
+          ...CONVERSATIONS.conversations[0],
+          messages: [
+            {
+              id: MESSAGE_ID,
+              role: 'user',
+              source: null,
+              content: 'Olha a tela',
+              incomplete: false,
+              hasImage: true,
+              createdAt: '2026-03-02T10:00:00.000Z',
+            },
+          ],
+          tickets: [],
+          feedback: null,
+        }),
+    });
+    renderAt(`/admin/conversas/${ID}`);
+    const image = await screen.findByRole('img', { name: 'Imagem anexada pela pessoa' });
+    expect(image.getAttribute('src')).toBe(
+      `/api/admin/conversations/${ID}/messages/${MESSAGE_ID}/image`,
+    );
   });
 
   it('conversa inexistente: mensagem própria', async () => {
@@ -798,6 +827,81 @@ describe('instruções do agente', () => {
       await userEvent.type(screen.getByLabelText('Mensagem para o agente'), 'Oi');
       await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
       expect((await screen.findByRole('alert')).textContent).toContain('indisponível');
+    });
+  });
+
+  describe('avaliação do rascunho', () => {
+    function sse(events: Array<[string, unknown]>) {
+      const encoder = new TextEncoder();
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const [name, data] of events) {
+              controller.enqueue(
+                encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`),
+              );
+            }
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      );
+    }
+
+    it('mostra cada cenário, o que não passou com o motivo e o placar', async () => {
+      const calls = mockApi({
+        'GET /api/admin/instructions': () => json(200, instructionsState({ draft: DRAFT })),
+        'POST /api/admin/instructions/draft/evaluate': () =>
+          sse([
+            ['start', { total: 2 }],
+            ['result', { id: '1', name: 'Bug no Sonner', passed: true, problems: [], replies: [] }],
+            [
+              'result',
+              {
+                id: '9',
+                name: 'Fumaça manda desligar',
+                passed: false,
+                problems: ['faltou tomada'],
+                replies: ['Reinicie o computador.'],
+              },
+            ],
+            ['done', { passed: 1, total: 2 }],
+          ]),
+      });
+      renderAt('/admin/instrucoes');
+      await userEvent.click(await screen.findByRole('button', { name: 'Avaliar' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Avaliar o rascunho' }));
+
+      expect(await screen.findByText('1 de 2 cenários passaram.')).toBeTruthy();
+      expect(screen.getByText('Passou · Bug no Sonner')).toBeTruthy();
+      expect(screen.getByText('Não passou · Fumaça manda desligar')).toBeTruthy();
+      expect(screen.getByText('faltou tomada')).toBeTruthy();
+      expect(screen.getByText('Resposta 1: Reinicie o computador.')).toBeTruthy();
+      expect(screen.getByText(/1 cenário não passou/)).toBeTruthy();
+      expect(calls.filter((c) => c.key.startsWith('POST')).map((c) => c.key)).toEqual([
+        'POST /api/admin/instructions/draft/evaluate',
+      ]);
+    });
+
+    it('tudo certo: diz que o rascunho está pronto; erro do servidor vira aviso', async () => {
+      let attempt = 0;
+      mockApi({
+        'GET /api/admin/instructions': () => json(200, instructionsState({ draft: DRAFT })),
+        'POST /api/admin/instructions/draft/evaluate': () =>
+          ++attempt === 1
+            ? apiError(429, 'RATE_LIMITED', 'Muitas solicitações.')
+            : sse([
+                ['start', { total: 1 }],
+                ['result', { id: '1', name: 'Um', passed: true, problems: [], replies: [] }],
+                ['done', { passed: 1, total: 1 }],
+              ]),
+      });
+      renderAt('/admin/instrucoes');
+      await userEvent.click(await screen.findByRole('button', { name: 'Avaliar' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Avaliar o rascunho' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('Muitas solicitações');
+      await userEvent.click(screen.getByRole('button', { name: 'Avaliar o rascunho' }));
+      expect(await screen.findByText(/O rascunho está pronto para publicar/)).toBeTruthy();
     });
   });
 });

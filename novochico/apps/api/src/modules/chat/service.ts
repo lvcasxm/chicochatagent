@@ -72,7 +72,12 @@ function toAppError(error: unknown): AppError {
   const failure = error instanceof LlmError ? error : new LlmError('unavailable', { cause: error });
   switch (failure.kind) {
     case 'rate_limited':
-      return new AppError('RATE_LIMITED', 429, MESSAGES.rateLimited, { cause: failure });
+      return new AppError('RATE_LIMITED', 429, MESSAGES.rateLimited, {
+        cause: failure,
+        ...(failure.retryAfterMs
+          ? { retryAfterSeconds: Math.ceil(failure.retryAfterMs / 1000) }
+          : {}),
+      });
     case 'busy':
       return new AppError('BUSY', 503, MESSAGES.busy, { cause: failure, retryAfterSeconds: 5 });
     default:
