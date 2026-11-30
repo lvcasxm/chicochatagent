@@ -153,6 +153,7 @@ Mostra logotipo vertical, "Como posso te ajudar hoje?" em destaque logo acima do
 - **RF-086** Publicar exige ação humana, e o efeito vale a partir do próximo turno. `[PROPOSTA]`
 - **RF-087** Listar auditoria. `[PROPOSTA]`
 - **RF-088** Chat de ensaio com o rascunho antes de publicar, sem abrir chamado nem contar em métricas. `[PROPOSTA]`
+- **RF-094** Avaliar o rascunho antes de publicar: rodar os cenários do Anexo D contra ele, com a IA de verdade, mostrando cada resultado assim que sai e o placar no fim. Nada é gravado; até 6 avaliações por hora por administrador. Ver ADR-050.
 - **RF-089** Histórico com autor, data, pedido e resumo, comparação entre versões e restauração de versão anterior. `[PROPOSTA]`
 
 ### Relatórios externos (opcional, F10)
@@ -1071,7 +1072,7 @@ Ordem: `hardware`, `password`, `grp`, `network`, as demais, depois `sei`, depois
 
 ## Anexo D — Cenários da suíte de avaliação da IA
 
-`npm run eval:chat` roda os cenários de `apps/api/scripts/eval-chat.ts` com o Gemini real, sem banco e sem abrir chamado. Gasta cota, por isso fica fora de `npm test`. `npm run eval:chat -- 3 15` roda só alguns.
+`npm run eval:chat` roda os cenários de `apps/api/src/modules/chat/evaluation.ts` com o Gemini real, contra as instruções iniciais, sem banco e sem abrir chamado. Gasta cota, por isso fica fora de `npm test`. `npm run eval:chat -- 3 15` roda só alguns. O painel roda os mesmos cenários contra o rascunho, em "Avaliar" (RF-094).
 
 Toda resposta é conferida: no máximo uma pergunta; pergunta e formulário nunca juntos; nenhum pedido de nome, setor ou IP; nenhum JSON ou bloco de código; nenhum emoji.
 

@@ -1140,6 +1140,16 @@ describe.skipIf(!TEST_DATABASE_URL)('administração (F8)', () => {
       }
     });
 
+    it('avaliação do rascunho: só administrador e só com rascunho', async () => {
+      const admin = await actor();
+      const tecnico = await actor('tecnico');
+      const url = '/api/admin/instructions/draft/evaluate';
+      expect((await call(tecnico.cookie, 'POST', url)).statusCode).toBe(403);
+      const none = await call(admin.cookie, 'POST', url);
+      expect(none.statusCode).toBe(409);
+      expect(none.json()).toMatchObject({ error: { code: 'NO_DRAFT' } });
+    });
+
     it('IA indisponível no ensaio: erro HTTP claro', async () => {
       const { cookie } = await actor();
       await withDraft(cookie);

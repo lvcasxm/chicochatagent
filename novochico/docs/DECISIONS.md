@@ -616,3 +616,19 @@ Completa o item 7 da ADR-047.
   - A API legada precisa continuar habilitada na instância, e o IP do servidor do ChicoChat+ precisa estar coberto por um cliente de API (Configurar → Geral → API → Clientes de API).
   - Abrir o chamado fica mais lento quando há imagens: até três envios em sequência, cada um limitado por `GLPI_TIMEOUT_MS`.
 
+## ADR-050 — Avaliação do rascunho no painel
+
+O número ADR-049 fica com a resiliência à sobrecarga do Google, registrada em branch própria.
+
+- **Contexto:** a recomendação nº 1 do estudo de robustez é rodar a suíte de avaliação antes de publicar instruções novas. A suíte só existia como `npm run eval:chat`, contra as instruções iniciais, fora do alcance de quem edita o texto pelo painel.
+- **Decisão:**
+  1. **Os cenários saem do script** para `modules/chat/evaluation.ts`. O script e o painel usam o mesmo código e as mesmas verificações.
+  2. **"Avaliar" no rascunho:** `POST /api/admin/instructions/draft/evaluate`, em SSE, só para `admin`. Roda os cenários um por vez contra o rascunho, com pausa entre eles, e entrega cada resultado assim que sai: passou ou não, o motivo e o começo das respostas reprovadas.
+  3. **Nada é gravado**, como no ensaio: sem conversa, chamado, métrica nem auditoria. Fechar a tela interrompe a avaliação.
+  4. **Falha da IA num cenário** reprova aquele cenário e a avaliação segue. Erro que não adianta repetir (como chave inválida) não espera mais as novas tentativas.
+  5. **Limite:** 6 avaliações por hora por administrador, porque cada uma faz dezenas de chamadas à IA.
+  6. **Não bloqueia a publicação:** é uma conferência. A IA varia entre execuções, e um cenário pode falhar uma vez e passar na seguinte.
+- **Consequências e riscos:**
+  - Uma avaliação leva alguns minutos e gasta cota do Gemini.
+  - Os cenários verificam o comportamento esperado das instruções atuais. Mudar de propósito um encaminhamento (por exemplo, o link do guia do Sonner) reprova o cenário correspondente, que precisa ser atualizado junto.
+

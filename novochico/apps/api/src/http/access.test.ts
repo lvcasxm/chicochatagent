@@ -308,6 +308,7 @@ describe.skipIf(!TEST_DATABASE_URL)('controle de acesso', () => {
         'POST /api/admin/categories',
         'POST /api/admin/insights',
         'POST /api/admin/instructions/:version/restore',
+        'POST /api/admin/instructions/draft/evaluate',
         'POST /api/admin/instructions/draft/publish',
         'POST /api/admin/instructions/draft/rehearse',
         'POST /api/admin/instructions/propose',

@@ -22,6 +22,8 @@ export const USER_LIMITS = {
   ticketCheck: [{ max: 20, windowMs: 60_000 }],
   ticketsMine: [{ max: 10, windowMs: 60_000 }],
   insights: [{ max: 5, windowMs: 60 * 60_000 }],
+  /** Avaliação do rascunho: dezenas de chamadas à IA por vez. */
+  evaluation: [{ max: 6, windowMs: 60 * 60_000 }],
   export: [{ max: 5, windowMs: 60_000 }],
 } as const satisfies Record<string, readonly Rule[]>;
 

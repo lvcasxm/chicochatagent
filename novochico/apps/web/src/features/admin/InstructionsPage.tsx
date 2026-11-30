@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import type { InstructionVersion, InstructionsState } from '@chicochat/shared';
+import { useEffect, useRef, useState } from 'react';
+import type { EvaluationEvent, InstructionVersion, InstructionsState } from '@chicochat/shared';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Field } from '../../components/Field';
@@ -7,6 +7,7 @@ import { Textarea } from '../../components/Input';
 import { Notice } from '../../components/Notice';
 import { useToast } from '../../components/Toast';
 import {
+  evaluateDraft,
   fetchInstructionVersion,
   fetchInstructions,
   proposeInstructions,
@@ -22,12 +23,13 @@ import { AdminLayout } from './AdminLayout';
 import { errorText, LoadError, LoadingBlock, Section } from './ui';
 import { useLoad } from './useLoad';
 
-type View = 'compare' | 'edit' | 'rehearse';
+type View = 'compare' | 'edit' | 'rehearse' | 'evaluate';
 
 const VIEWS: Array<{ id: View; label: string }> = [
   { id: 'compare', label: 'Comparar com o que está em uso' },
   { id: 'edit', label: 'Editar o texto' },
   { id: 'rehearse', label: 'Ensaiar' },
+  { id: 'evaluate', label: 'Avaliar' },
 ];
 
 /** Antes e depois, linha a linha. O sinal e o texto dizem o que mudou; a cor só reforça. */
@@ -283,6 +285,117 @@ function Rehearsal() {
           </Button>
         </div>
       </form>
+    </div>
+  );
+}
+
+type ScenarioOutcome = Extract<EvaluationEvent, { event: 'result' }>['data'];
+
+/**
+ * Avaliação do rascunho (ADR-050): os cenários de teste do agente rodam contra o rascunho, com a
+ * IA de verdade, e cada resultado aparece assim que sai. Sair da tela interrompe a avaliação.
+ */
+function Evaluation() {
+  const [results, setResults] = useState<ScenarioOutcome[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [running, setRunning] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abort.current?.abort(), []);
+
+  async function start() {
+    const controller = new AbortController();
+    abort.current = controller;
+    setResults([]);
+    setTotal(null);
+    setFinished(false);
+    setError(null);
+    setRunning(true);
+    try {
+      for await (const event of evaluateDraft(controller.signal)) {
+        if (event.event === 'start') setTotal(event.data.total);
+        if (event.event === 'result') setResults((current) => [...current, event.data]);
+        if (event.event === 'done') setFinished(true);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        setError(errorText(failure, 'Não foi possível avaliar agora. Tente novamente.'));
+      }
+    } finally {
+      setRunning(false);
+      abort.current = null;
+    }
+  }
+
+  const passed = results.filter((result) => result.passed).length;
+  const failed = results.filter((result) => !result.passed);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Notice>
+        Roda contra o rascunho as conversas de teste do agente, com a IA de verdade, e confere se
+        ele continua fazendo o que deve. Leva alguns minutos e gasta cota da IA. Nada é gravado.
+      </Notice>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button loading={running} onClick={() => void start()}>
+          {results.length > 0 ? 'Avaliar de novo' : 'Avaliar o rascunho'}
+        </Button>
+        {running && (
+          <Button variant="ghost" onClick={() => abort.current?.abort()}>
+            Interromper
+          </Button>
+        )}
+      </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+      {total !== null && (
+        <p role="status" className="type-label">
+          {finished
+            ? `${passed} de ${total} cenários passaram.`
+            : `${results.length} de ${total} cenários avaliados…`}
+        </p>
+      )}
+      {finished && failed.length === 0 && (
+        <Notice>Todos os cenários passaram. O rascunho está pronto para publicar.</Notice>
+      )}
+      {failed.length > 0 && (
+        <Notice tone="warning">
+          {failed.length === 1
+            ? '1 cenário não passou. Confira abaixo antes de publicar.'
+            : `${failed.length} cenários não passaram. Confira abaixo antes de publicar.`}{' '}
+          A IA varia entre execuções: uma falha isolada pode passar ao avaliar de novo.
+        </Notice>
+      )}
+      {results.length > 0 && (
+        <ol className="flex flex-col gap-2">
+          {results.map((result) => (
+            <li
+              key={result.id}
+              className={cx(
+                'flex flex-col gap-1 rounded-lg p-4',
+                result.passed ? 'bg-surface' : 'bg-warning-soft',
+              )}
+            >
+              <span className="type-label">
+                {result.passed ? 'Passou' : 'Não passou'} · {result.name}
+              </span>
+              {result.problems.length > 0 && (
+                <ul className="type-small list-disc pl-5">
+                  {result.problems.map((problem) => (
+                    <li key={problem}>{problem}</li>
+                  ))}
+                </ul>
+              )}
+              {result.replies.map((reply, index) => (
+                <p key={index} className="type-small break-words text-fg-muted">
+                  Resposta {index + 1}: {reply}
+                </p>
+              ))}
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
@@ -606,6 +719,7 @@ function Workspace({ initial, reload }: { initial: InstructionsState; reload: ()
             />
           )}
           {view === 'rehearse' && <Rehearsal />}
+          {view === 'evaluate' && <Evaluation />}
 
           {publishError && <Notice tone="danger">{publishError}</Notice>}
           <div className="flex flex-col items-start gap-2">

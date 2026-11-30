@@ -23,7 +23,7 @@ import { isSecureOrigin, sessionCookieName } from './modules/auth/cookies';
 import { registerAuthRoutes } from './modules/auth/routes';
 import { createAuthService } from './modules/auth/service';
 import { createSessionService } from './modules/auth/sessions';
-import { createChat, createLlmFromConfig, createRehearsal } from './modules/chat';
+import { createChat, createEvaluation, createLlmFromConfig, createRehearsal } from './modules/chat';
 import { registerChatRoutes } from './modules/chat/routes';
 import { createContent, createContentAdmin } from './modules/content';
 import { createFeedback } from './modules/feedback';
@@ -197,6 +197,11 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     limits,
     rehearsal: createRehearsal({
       llm: deps.llm !== undefined ? deps.llm : configuredLlm.llm,
+      logger: deps.logger,
+    }),
+    evaluation: createEvaluation({
+      llm: deps.llm !== undefined ? deps.llm : configuredLlm.llm,
+      summaryLlm: deps.summaryLlm !== undefined ? deps.summaryLlm : configuredLlm.summaryLlm,
       logger: deps.logger,
     }),
     now,

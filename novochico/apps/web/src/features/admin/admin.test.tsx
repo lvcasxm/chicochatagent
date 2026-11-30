@@ -800,6 +800,81 @@ describe('instruções do agente', () => {
       expect((await screen.findByRole('alert')).textContent).toContain('indisponível');
     });
   });
+
+  describe('avaliação do rascunho', () => {
+    function sse(events: Array<[string, unknown]>) {
+      const encoder = new TextEncoder();
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const [name, data] of events) {
+              controller.enqueue(
+                encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`),
+              );
+            }
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      );
+    }
+
+    it('mostra cada cenário, o que não passou com o motivo e o placar', async () => {
+      const calls = mockApi({
+        'GET /api/admin/instructions': () => json(200, instructionsState({ draft: DRAFT })),
+        'POST /api/admin/instructions/draft/evaluate': () =>
+          sse([
+            ['start', { total: 2 }],
+            ['result', { id: '1', name: 'Bug no Sonner', passed: true, problems: [], replies: [] }],
+            [
+              'result',
+              {
+                id: '9',
+                name: 'Fumaça manda desligar',
+                passed: false,
+                problems: ['faltou tomada'],
+                replies: ['Reinicie o computador.'],
+              },
+            ],
+            ['done', { passed: 1, total: 2 }],
+          ]),
+      });
+      renderAt('/admin/instrucoes');
+      await userEvent.click(await screen.findByRole('button', { name: 'Avaliar' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Avaliar o rascunho' }));
+
+      expect(await screen.findByText('1 de 2 cenários passaram.')).toBeTruthy();
+      expect(screen.getByText('Passou · Bug no Sonner')).toBeTruthy();
+      expect(screen.getByText('Não passou · Fumaça manda desligar')).toBeTruthy();
+      expect(screen.getByText('faltou tomada')).toBeTruthy();
+      expect(screen.getByText('Resposta 1: Reinicie o computador.')).toBeTruthy();
+      expect(screen.getByText(/1 cenário não passou/)).toBeTruthy();
+      expect(calls.filter((c) => c.key.startsWith('POST')).map((c) => c.key)).toEqual([
+        'POST /api/admin/instructions/draft/evaluate',
+      ]);
+    });
+
+    it('tudo certo: diz que o rascunho está pronto; erro do servidor vira aviso', async () => {
+      let attempt = 0;
+      mockApi({
+        'GET /api/admin/instructions': () => json(200, instructionsState({ draft: DRAFT })),
+        'POST /api/admin/instructions/draft/evaluate': () =>
+          ++attempt === 1
+            ? apiError(429, 'RATE_LIMITED', 'Muitas solicitações.')
+            : sse([
+                ['start', { total: 1 }],
+                ['result', { id: '1', name: 'Um', passed: true, problems: [], replies: [] }],
+                ['done', { passed: 1, total: 1 }],
+              ]),
+      });
+      renderAt('/admin/instrucoes');
+      await userEvent.click(await screen.findByRole('button', { name: 'Avaliar' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Avaliar o rascunho' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('Muitas solicitações');
+      await userEvent.click(screen.getByRole('button', { name: 'Avaliar o rascunho' }));
+      expect(await screen.findByText(/O rascunho está pronto para publicar/)).toBeTruthy();
+    });
+  });
 });
 
 /* -------------------------------------------------------------------------- cards */

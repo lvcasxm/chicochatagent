@@ -369,6 +369,23 @@ export type RehearsalEvent =
   | { event: 'done'; data: Record<string, never> }
   | { event: 'error'; data: { code: string; message: string } };
 
+/** Eventos da avaliação do rascunho (ADR-050): um por cenário, assim que termina. */
+export type EvaluationEvent =
+  | { event: 'start'; data: { total: number } }
+  | {
+      event: 'result';
+      data: {
+        id: string;
+        name: string;
+        passed: boolean;
+        /** O que não saiu como esperado; vazio quando passou. */
+        problems: string[];
+        /** Começo de cada resposta do agente, só nos cenários reprovados. */
+        replies: string[];
+      };
+    }
+  | { event: 'done'; data: { passed: number; total: number } };
+
 export const effectivePromptSchema = z.object({
   /** Prompt que o agente recebe para um servidor comum. */
   text: z.string(),
