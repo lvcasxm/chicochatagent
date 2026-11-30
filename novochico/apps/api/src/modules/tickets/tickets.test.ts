@@ -66,6 +66,7 @@ describe.skipIf(!TEST_DATABASE_URL)('chamados: abertura no GLPI', () => {
     getTicket: (id) => (glpiOn ?? glpiFake.client).getTicket(id),
     attachFile: (id, file) => (glpiOn ?? glpiFake.client).attachFile(id, file),
     addPrivateFollowup: (id, text) => (glpiOn ?? glpiFake.client).addPrivateFollowup(id, text),
+    listUpdates: (id) => (glpiOn ?? glpiFake.client).listUpdates(id),
   };
 
   let summary: ReturnType<typeof createScriptedLlm> = createScriptedLlm([], []);

@@ -119,6 +119,7 @@ Mostra logotipo vertical, "Como posso te ajudar hoje?" em destaque logo acima do
 - **RF-052** Rótulos: status 1 Novo; 2 e 3 Em atendimento; 4 Pendente; 5 Solucionado; 6 Fechado. Urgência: 1 Muito baixa … 5 Muito alta. `[LEGADO]`
 - **RF-053** Mensagens específicas para usuário não encontrado e GLPI indisponível. `[LEGADO]`
 - **RF-054** Datas no fuso `America/Sao_Paulo`. `[LEGADO]`
+- **RF-093** Ao abrir um chamado, mostrar o andamento: respostas da equipe, da própria pessoa e a solução, em texto, do mais antigo ao mais recente. Acompanhamentos privados da equipe nunca aparecem. Só para quem abriu o chamado por aqui ou é a solicitante no GLPI; os demais recebem 404. Ver G.7.
 - **RF-055** Gerar snapshot e link de transcrição ao abrir chamado, exceto em teste ou sem mensagens. `[LEGADO]`
 - **RF-056** Incluir no chamado: "Visualizar conversa completa: <link>". `[LEGADO]`
 - **RF-057** Autorizar a transcrição para dono, `tecnico` e `admin`, com auditoria. `[CORREÇÃO S-03]`
@@ -486,6 +487,8 @@ Incidente coletivo retorna só contagem, categoria, janela. `[CORREÇÃO]` Sem t
 
 ### G.7 Listagem `[LEGADO]`
 `GET /api.php/Assistance/Ticket?filter=user_recipient.id==<id>&sort=date_mod:desc&limit=50`, unido aos `glpi_ticket_id` de sucesso do usuário (até 50, busca individual com concorrência limitada a 5), ordenando por `date_mod`. Campos: `id`, `name`, `status.id` ou `status`, `date` ou `date_creation`, `date_mod`, `urgency`, `content`. Converter `content` para texto com biblioteca (decodifica entidades **antes** de remover tags), até 4000 caracteres.
+
+**Andamento** `[RF-093]`: `GET /api.php/Assistance/Ticket/{id}/Timeline/Followup` e `.../Timeline/Solution`. Campos: `content`, `is_private`, `user.id`, `date` ou `date_creation`. O usuário de serviço pode ter permissão de ver acompanhamentos privados, então o filtro é do ChicoChat+: sem `is_private` falso, o acompanhamento é tratado como privado. Rota da interface: `GET /api/tickets/mine/:ticketId/updates`, limitada a 30 por minuto por usuário.
 
 ### G.8 Erros
 

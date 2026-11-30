@@ -144,6 +144,22 @@ export function createTicketsRepository(db: DbExecutor) {
         .where(eq(ticketAttempts.id, id));
     },
 
+    /** O usuário abriu, por aqui, o chamado com este número no GLPI. */
+    async hasUserTicket(userId: string, glpiTicketId: string): Promise<boolean> {
+      const [row] = await db
+        .select({ id: ticketAttempts.id })
+        .from(ticketAttempts)
+        .where(
+          and(
+            eq(ticketAttempts.userId, userId),
+            eq(ticketAttempts.status, 'success'),
+            eq(ticketAttempts.glpiTicketId, glpiTicketId),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
+    },
+
     /** Chamados abertos por qualquer usuário desde `since` (sem os de teste), para o incidente coletivo. */
     async listRecentSuccess(since: Date, limit: number): Promise<TicketAttemptRow[]> {
       return db

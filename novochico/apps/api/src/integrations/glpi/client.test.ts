@@ -413,6 +413,86 @@ describe('cliente HTTP do GLPI (contra um servidor falso)', () => {
     });
   });
 
+  describe('andamento do chamado', () => {
+    it('lê acompanhamentos e solução, com autor, data e se é privado', async () => {
+      handler = (req, res) => {
+        if (req.url.endsWith('/Timeline/Followup')) {
+          return json(res, 200, [
+            {
+              id: 1,
+              content: '<p>Vou verificar</p>',
+              is_private: false,
+              user: { id: 9 },
+              date: '2026-03-02 10:00:00',
+            },
+            {
+              id: 2,
+              content: 'Nota interna',
+              is_private: true,
+              user: { id: 9 },
+              date_creation: '2026-03-02 10:05:00',
+            },
+            { id: 3, content: 'Sem campo de privacidade', user: { id: 9 } },
+            { content: 'sem id' },
+          ]);
+        }
+        return json(res, 200, {
+          data: [
+            {
+              id: 7,
+              content: 'Trocado o cabo',
+              user: { id: 9 },
+              date_creation: '2026-03-02 11:00:00',
+            },
+          ],
+        });
+      };
+      const updates = await client().listUpdates('321');
+      expect(apiCalls().map((c) => c.url)).toEqual([
+        '/api.php/Assistance/Ticket/321/Timeline/Followup',
+        '/api.php/Assistance/Ticket/321/Timeline/Solution',
+      ]);
+      expect(updates).toEqual([
+        {
+          kind: 'followup',
+          content: '<p>Vou verificar</p>',
+          date: '2026-03-02 10:00:00',
+          authorId: 9,
+          isPrivate: false,
+        },
+        {
+          kind: 'followup',
+          content: 'Nota interna',
+          date: '2026-03-02 10:05:00',
+          authorId: 9,
+          isPrivate: true,
+        },
+        // Sem a informação, o acompanhamento é tratado como privado.
+        {
+          kind: 'followup',
+          content: 'Sem campo de privacidade',
+          date: null,
+          authorId: 9,
+          isPrivate: true,
+        },
+        {
+          kind: 'solution',
+          content: 'Trocado o cabo',
+          date: '2026-03-02 11:00:00',
+          authorId: 9,
+          isPrivate: false,
+        },
+      ]);
+    });
+
+    it('chamado inexistente (404) devolve vazio; outros erros viram GLPI_*', async () => {
+      handler = (_r, res) => json(res, 404, {});
+      expect(await client().listUpdates('1')).toEqual([]);
+      handler = (_r, res) => json(res, 500, {});
+      expect((await failure(client().listUpdates('1')))?.code).toBe('GLPI_SERVER');
+    });
+  });
+
   describe('solicitante do chamado', () => {
     it('liga o usuário ao chamado como solicitante', async () => {
       handler = (_r, res) => json(res, 200, {});

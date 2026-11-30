@@ -21,6 +21,8 @@ export const USER_LIMITS = {
   ticketCreate: [{ max: 5, windowMs: 10 * 60_000 }],
   ticketCheck: [{ max: 20, windowMs: 60_000 }],
   ticketsMine: [{ max: 10, windowMs: 60_000 }],
+  /** Andamento de um chamado: uma consulta ao GLPI por chamado aberto na lista. */
+  ticketUpdates: [{ max: 30, windowMs: 60_000 }],
   insights: [{ max: 5, windowMs: 60 * 60_000 }],
   export: [{ max: 5, windowMs: 60_000 }],
 } as const satisfies Record<string, readonly Rule[]>;
