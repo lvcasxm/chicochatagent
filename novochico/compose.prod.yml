@@ -29,6 +29,8 @@ services:
   migrate:
     build: .
     image: chicochat:${CHICOCHAT_TAG:-local}
+    # A imagem do ChicoChat+ só existe construída a partir do código: nunca tenta baixá-la.
+    pull_policy: build
     restart: 'no'
     depends_on:
       db:
@@ -46,6 +48,8 @@ services:
 
   app:
     image: chicochat:${CHICOCHAT_TAG:-local}
+    # Usa a imagem que o `migrate` acabou de construir.
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       migrate:
