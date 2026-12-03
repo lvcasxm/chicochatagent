@@ -51,6 +51,7 @@ navegador ──HTTPS──▶ proxy reverso ──HTTP──▶ 127.0.0.1:3000 
    docker compose -f compose.prod.yml --env-file deploy/production.env up -d --build
    ```
    O serviço `migrate` roda antes da aplicação (migrations e seed) e termina; a aplicação só inicia se ele terminar sem erro.
+   A imagem `chicochat` é sempre construída a partir do código, no próprio servidor: ela não existe em nenhum registro para baixar. O servidor precisa alcançar o Docker Hub (imagens `node` e `postgres`) e o registro do npm durante a construção.
 5. **Conferir:**
    ```bash
    docker compose -f compose.prod.yml --env-file deploy/production.env ps      # app "healthy"
@@ -77,6 +78,7 @@ location / {
     proxy_http_version 1.1;
     proxy_buffering off;          # as respostas do chat chegam em stream (SSE)
     proxy_read_timeout 120s;      # a IA e as exportações podem demorar
+    client_max_body_size 8m;      # anexo de imagem no chat (o padrão do nginx, 1 MB, recusa a maioria dos prints)
 }
 ```
 
